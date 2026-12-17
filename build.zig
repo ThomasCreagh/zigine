@@ -39,14 +39,17 @@ pub fn build(b: *std.Build) void {
     mod.link_libc = true;
 
     const translate_c = b.dependency("translate_c", .{});
+    const stb_dep = b.dependency("stb", .{});
 
     const translator: Translator = .init(translate_c, .{
         .c_source_file = b.path("src/c.h"),
         .target = target,
         .optimize = optimize,
     });
+
     translator.addIncludePath(glfw_dep.artifact("glfw").getEmittedIncludeTree());
     translator.addIncludePath(glad_dep.artifact("glad").getEmittedIncludeTree());
+    translator.addIncludePath(stb_dep.path(""));
 
     if (b.graph.environ_map.get("GL_HEADERS")) |gl_headers| {
         const gl_include: std.Build.LazyPath = .{ .cwd_relative = b.pathJoin(&.{ gl_headers, "include" }) };
