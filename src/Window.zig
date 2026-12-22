@@ -108,6 +108,10 @@ pub fn culling(self: *Window, enable: bool) void {
     }
 }
 
+pub fn setWindowTitle(self: *Window, title_text: [:0]const u8) void {
+    glfw.glfwSetWindowTitle(self.window, title_text);
+}
+
 pub fn close(self: *Window) void {
     glfw.glfwSetWindowShouldClose(self.window, gl.GL_TRUE);
 }

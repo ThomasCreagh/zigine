@@ -4,6 +4,7 @@ const c = @import("c.zig");
 
 const Window = @import("Window.zig");
 const Input = @import("Input.zig");
+const FrameStats = @import("FrameStats.zig");
 const Scene = @import("scene/Scene.zig");
 const BasicAxis = @import("scene/BasicAxis.zig");
 const CornellBox = @import("scene/CornellBox.zig");
@@ -17,10 +18,6 @@ const glfw = c.glfw;
 
 pub const obj_loader = @import("graphics/obj_loader.zig");
 pub const gltf_loader = @import("graphics/gltf_loader.zig");
-
-var fps_timer: f32 = 0.0;
-var frame_count: u32 = 0;
-var fps: f32 = 0.0;
 
 pub fn run(io: Io, allocator: std.mem.Allocator) !void {
     var window = try Window.init();
@@ -54,10 +51,15 @@ pub fn run(io: Io, allocator: std.mem.Allocator) !void {
     var scene = firstanimation_scene.scene();
     scene.enter();
 
+    var frame_stats_buffer: [64]u8 = @splat(0);
+    var frame_stats: FrameStats = .{ .buf = &frame_stats_buffer };
+
     var last = Timestamp.now(io, .awake);
     while (!window.shouldClose()) {
         const dt: f32 = getDt(io, &last);
-        calcFps(dt);
+        if (frame_stats.update(dt)) {
+            window.setWindowTitle(try frame_stats.format());
+        }
 
         window.clear(scene.getBackground());
         window.poll();
@@ -103,18 +105,4 @@ fn getDt(io: Io, last: *Timestamp) f32 {
         f32,
         @floatFromInt(elapsed.toNanoseconds()),
     ) / 1_000_000_000.0;
-}
-
-fn calcFps(dt: f32) void {
-    fps_timer += dt;
-    frame_count += 1;
-
-    if (fps_timer >= 1.0) {
-        fps = @as(f32, @floatFromInt(frame_count)) / fps_timer;
-
-        std.debug.print("FPS: {d:.1}\n", .{fps});
-
-        fps_timer = 0.0;
-        frame_count = 0;
-    }
 }
