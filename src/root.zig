@@ -5,6 +5,7 @@ const c = @import("c.zig");
 const Window = @import("Window.zig");
 const Input = @import("Input.zig");
 const FrameStats = @import("FrameStats.zig");
+const TextRenderer = @import("graphics/TextRenderer.zig");
 const Scene = @import("scene/Scene.zig");
 const BasicAxis = @import("scene/BasicAxis.zig");
 const CornellBox = @import("scene/CornellBox.zig");
@@ -54,11 +55,23 @@ pub fn run(io: Io, allocator: std.mem.Allocator) !void {
     var frame_stats_buffer: [64]u8 = @splat(0);
     var frame_stats: FrameStats = .{ .buf = &frame_stats_buffer };
 
+    var text_renderer: TextRenderer = try .init(io, allocator, &window);
+    defer text_renderer.deinit(allocator);
+
+    const fps_text = try text_renderer.add(allocator, .{
+        .text = "",
+        .x = 10.0,
+        .y = 10.0,
+        .scale = 2.0,
+    });
+
     var last = Timestamp.now(io, .awake);
     while (!window.shouldClose()) {
         const dt: f32 = getDt(io, &last);
         if (frame_stats.update(dt)) {
-            window.setWindowTitle(try frame_stats.format());
+            const stats = try frame_stats.format();
+            window.setWindowTitle(stats);
+            try text_renderer.update(allocator, fps_text, .{ .text = stats });
         }
 
         window.clear(scene.getBackground());
@@ -68,6 +81,7 @@ pub fn run(io: Io, allocator: std.mem.Allocator) !void {
 
         scene.update(dt);
         scene.render();
+        try text_renderer.render(allocator);
 
         window.swapBuffers();
 
