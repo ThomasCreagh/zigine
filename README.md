@@ -15,7 +15,7 @@ zig build run
 ```
 
 Controls
-- 1,2,3: Switch between scenes
+- 1-5: Switch between scenes (1 is the final project scene)
 - WASD: move camera around
 - Arrow keys: move cornell light around
 - Space: move camera up

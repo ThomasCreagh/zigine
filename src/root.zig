@@ -11,6 +11,7 @@ const BasicAxis = @import("scene/BasicAxis.zig");
 const CornellBox = @import("scene/CornellBox.zig");
 const FishTower = @import("scene/FishTower.zig");
 const FirstAnimation = @import("scene/FirstAnimation.zig");
+const FinalProject = @import("scene/FinalProject.zig");
 
 const Io = std.Io;
 const Timestamp = Io.Timestamp;
@@ -33,6 +34,10 @@ pub fn run(io: Io, allocator: std.mem.Allocator) !void {
     var scenes: ArrayList(Scene) = .empty;
     defer scenes.deinit(allocator);
 
+    var finalproject_scene: *FinalProject = try .init(io, allocator, &window, &input);
+    defer finalproject_scene.scene().deinit(allocator);
+    try scenes.append(allocator, finalproject_scene.scene());
+
     var firstanimation_scene: *FirstAnimation = try .init(io, allocator, &window, &input);
     defer firstanimation_scene.scene().deinit(allocator);
     try scenes.append(allocator, firstanimation_scene.scene());
@@ -49,7 +54,7 @@ pub fn run(io: Io, allocator: std.mem.Allocator) !void {
     defer basic_scene.scene().deinit(allocator);
     try scenes.append(allocator, basic_scene.scene());
 
-    var scene = firstanimation_scene.scene();
+    var scene = finalproject_scene.scene();
     scene.enter();
 
     var frame_stats_buffer: [64]u8 = @splat(0);
@@ -105,6 +110,9 @@ fn updateSelectedScene(
         scene.enter();
     } else if (input.wasPressed(glfw.GLFW_KEY_4)) {
         scene.* = scenes.items[3];
+        scene.enter();
+    } else if (input.wasPressed(glfw.GLFW_KEY_5)) {
+        scene.* = scenes.items[4];
         scene.enter();
     }
 }
