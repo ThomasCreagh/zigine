@@ -106,6 +106,7 @@ pub fn build(b: *std.Build) void {
     const test_files = [_][]const u8{
         "tests/obj_loader_test.zig",
         "tests/gltf_loader_test.zig",
+        "tests/rooms_test.zig",
     };
 
     for (test_files) |test_file| {

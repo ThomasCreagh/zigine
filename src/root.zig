@@ -20,6 +20,7 @@ const glfw = c.glfw;
 
 pub const obj_loader = @import("graphics/obj_loader.zig");
 pub const gltf_loader = @import("graphics/gltf_loader.zig");
+pub const rooms = @import("world/rooms.zig");
 
 pub fn run(io: Io, allocator: std.mem.Allocator) !void {
     var window = try Window.init();
