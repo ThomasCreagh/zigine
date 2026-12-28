@@ -1,0 +1,46 @@
+# room_straight: generated room, 8 triangles
+# entering moving north (-z), cell centred on the origin, floor at y = 0
+mtllib rooms.mtl
+v -200 0 200
+v 200 0 200
+v 200 0 -200
+v -200 0 -200
+v -200 300 -200
+v 200 300 -200
+v 200 300 200
+v -200 300 200
+v -200 0 200
+v -200 0 -200
+v -200 300 -200
+v -200 300 200
+v 200 300 200
+v 200 300 -200
+v 200 0 -200
+v 200 0 200
+vt -2 2
+vt 2 2
+vt 2 -2
+vt -2 -2
+vt -2 -2
+vt 2 -2
+vt 2 2
+vt -2 2
+vt 2 0
+vt -2 0
+vt -2 3
+vt 2 3
+vt 2 3
+vt -2 3
+vt -2 0
+vt 2 0
+vn 0 1 0
+vn 0 -1 0
+vn 1 0 0
+vn -1 0 0
+usemtl floor
+f 1/1/1 2/2/1 3/3/1 4/4/1
+usemtl wall
+f 9/9/3 10/10/3 11/11/3 12/12/3
+f 13/13/4 14/14/4 15/15/4 16/16/4
+usemtl ceiling
+f 5/5/2 6/6/2 7/7/2 8/8/2

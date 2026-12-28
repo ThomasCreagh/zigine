@@ -128,3 +128,25 @@ test "bad faces" {
     try testing.expectError(error.InvalidFace, load(&arena, quad ++ "f 1//1 2//1\n", ""));
     try testing.expectError(error.MissingNormals, load(&arena, quad ++ "f 1/1 2/2 3/3\n", ""));
 }
+
+fn triangleCount(model: obj_loader.Model) usize {
+    var count: usize = 0;
+    for (model.parts) |part| count += part.data.indices.len / 3;
+    return count;
+}
+
+test "load rooms" {
+    const rooms = [_]struct { path: []const u8, parts: usize, triangles: usize }{
+        .{ .path = "models/rooms/room_straight.obj", .parts = 3, .triangles = 8 },
+        .{ .path = "models/rooms/room_turn.obj", .parts = 3, .triangles = 8 },
+        .{ .path = "models/rooms/room_stairs.obj", .parts = 3, .triangles = 48 },
+    };
+
+    for (rooms) |room| {
+        var model = try obj_loader.load(testing.io, testing.allocator, room.path);
+        defer model.deinit();
+
+        try testing.expectEqual(room.parts, model.parts.len);
+        try testing.expectEqual(room.triangles, triangleCount(model));
+    }
+}
