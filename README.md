@@ -21,6 +21,7 @@ Controls
 - Space: move camera up
 - Ctrl: move down
 - Mouse: look around
+- G: cycle the G-buffer debug view (final, position, normal, albedo)
 - Esc: close the window
 
 ## Note

@@ -1,5 +1,7 @@
 #version 330 core
 
+// gPosition.w = 0 means there dont render it
+// gPosition.w = 1 means there is some xyz here to render
 layout(location = 0) out vec4 gPosition;
 layout(location = 1) out vec4 gNormal;
 layout(location = 2) out vec4 gAlbedo;

@@ -65,7 +65,11 @@ const CompositeUniforms = struct {
     light_intensity: gl.GLint,
     light_vp: gl.GLint,
     background: gl.GLint,
+    debug_view: gl.GLint,
 };
+
+// what the composite pass shows, G cycles through them
+const DebugView = enum(i32) { final, position, normal, albedo };
 
 camera: Camera,
 window: *Window,
@@ -79,6 +83,7 @@ shadow_map: FrameBuffer = undefined,
 gbuffer: GBuffer = undefined,
 fullscreen: FullscreenTriangle = undefined,
 composite_uniforms: CompositeUniforms = undefined,
+debug_view: DebugView = .final,
 background: zalg.Vec3 = zalg.Vec3.new(0, 0, 0),
 bot: *AnimatedModel = undefined,
 fish: *StaticModel = undefined,
@@ -153,6 +158,7 @@ pub fn init(
         .light_intensity = gl.glGetUniformLocation(composite_id, "lightIntensity"),
         .light_vp = gl.glGetUniformLocation(composite_id, "lightVP"),
         .background = gl.glGetUniformLocation(composite_id, "background"),
+        .debug_view = gl.glGetUniformLocation(composite_id, "debugView"),
     };
 
     errdefer self.deinitObjects(allocator);
@@ -254,6 +260,7 @@ fn renderComposite(self: *FinalProject, ctx: RenderContext) void {
     const light_vp = ctx.lighting.?.shadow_view_projection.?;
     gl.glUniformMatrix4fv(uniforms.light_vp, 1, gl.GL_FALSE, @ptrCast(&light_vp.data[0][0]));
     gl.glUniform3fv(uniforms.background, 1, @ptrCast(&self.background.data));
+    gl.glUniform1i(uniforms.debug_view, @intFromEnum(self.debug_view));
 
     self.fullscreen.draw();
 }
@@ -271,6 +278,7 @@ pub fn update(ptr: *anyopaque, dt: f32) void {
     self.time += dt;
 
     self.updateAnimation();
+    self.updateDebugView();
     self.updateMovingObjects(dt);
 
     self.camera.update(dt);
@@ -307,6 +315,13 @@ pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
     self.fullscreen.deinit();
 
     allocator.destroy(self);
+}
+
+fn updateDebugView(self: *FinalProject) void {
+    if (!self.input.wasPressed(glfw.GLFW_KEY_G)) return;
+    const count: i32 = std.enums.values(DebugView).len;
+    const next = @mod(@intFromEnum(self.debug_view) + 1, count);
+    self.debug_view = @enumFromInt(next);
 }
 
 fn updateAnimation(self: *FinalProject) void {
