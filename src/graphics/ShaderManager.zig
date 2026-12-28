@@ -10,6 +10,8 @@ skybox: Shader,
 cornell: Shader,
 lit: Shader,
 depth: Shader,
+gbuffer: Shader,
+composite: Shader,
 
 pub fn init(
     io: Io,
@@ -55,12 +57,30 @@ pub fn init(
     );
     errdefer depth.deinit();
 
+    var gbuffer = try Shader.init(
+        io,
+        allocator,
+        "assets/shaders/lit.vert",
+        "assets/shaders/gbuffer.frag",
+    );
+    errdefer gbuffer.deinit();
+
+    var composite = try Shader.init(
+        io,
+        allocator,
+        "assets/shaders/fullscreen.vert",
+        "assets/shaders/composite.frag",
+    );
+    errdefer composite.deinit();
+
     return .{
         .axis = axis,
         .skybox = skybox,
         .cornell = cornell,
         .lit = lit,
         .depth = depth,
+        .gbuffer = gbuffer,
+        .composite = composite,
     };
 }
 
@@ -70,4 +90,6 @@ pub fn deinit(self: *ShaderManager) void {
     self.cornell.deinit();
     self.lit.deinit();
     self.depth.deinit();
+    self.gbuffer.deinit();
+    self.composite.deinit();
 }

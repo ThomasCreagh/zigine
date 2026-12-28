@@ -1,0 +1,24 @@
+#version 330 core
+
+layout(location = 0) out vec4 gPosition;
+layout(location = 1) out vec4 gNormal;
+layout(location = 2) out vec4 gAlbedo;
+
+in vec2 uv;
+in vec3 worldPosition;
+in vec3 worldNormal;
+in vec4 lightSpacePosition;
+
+uniform vec3 diffuseColour;
+uniform sampler2D diffuseTexture;
+uniform bool hasDiffuseTexture;
+
+void main()
+{
+    gPosition = vec4(worldPosition, 1.0);
+    gNormal = vec4(normalize(worldNormal), 0.0);
+    gAlbedo = vec4(diffuseColour, 0.0);
+    if (hasDiffuseTexture) {
+        gAlbedo.rgb *= texture(diffuseTexture, uv).rgb;
+    }
+}

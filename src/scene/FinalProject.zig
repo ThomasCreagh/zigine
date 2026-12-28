@@ -17,6 +17,8 @@ const StaticModel = @import("../graphics/objects/StaticModel.zig");
 const Mesh = @import("../graphics/objects/Mesh.zig");
 const Skybox = @import("../graphics/objects/Skybox.zig");
 const FrameBuffer = @import("../graphics/opengl/FrameBuffer.zig");
+const GBuffer = @import("../graphics/opengl/GBuffer.zig");
+const FullscreenTriangle = @import("../graphics/objects/FullscreenTriangle.zig");
 const Texture = @import("../graphics/opengl/Texture.zig");
 const RenderContext = @import("../graphics/RenderContext.zig");
 const SceneObjects = @import("../graphics/SceneObject.zig");
@@ -53,7 +55,20 @@ const floor_indices: [6]u32 = .{
     0, 2, 3,
 };
 
+// uniform locations in composite.frag
+const CompositeUniforms = struct {
+    g_position: gl.GLint,
+    g_normal: gl.GLint,
+    g_albedo: gl.GLint,
+    shadow_map: gl.GLint,
+    light_position: gl.GLint,
+    light_intensity: gl.GLint,
+    light_vp: gl.GLint,
+    background: gl.GLint,
+};
+
 camera: Camera,
+window: *Window,
 input: *Input,
 scene_objects: ArrayList(SceneObjects) = .empty,
 shaders: ShaderManager = undefined,
@@ -61,6 +76,9 @@ textures: TextureManager = undefined,
 models: ModelManager = undefined,
 light: Light = undefined,
 shadow_map: FrameBuffer = undefined,
+gbuffer: GBuffer = undefined,
+fullscreen: FullscreenTriangle = undefined,
+composite_uniforms: CompositeUniforms = undefined,
 background: zalg.Vec3 = zalg.Vec3.new(0, 0, 0),
 bot: *AnimatedModel = undefined,
 fish: *StaticModel = undefined,
@@ -85,6 +103,7 @@ pub fn init(
             .window = window,
             .input = null,
         },
+        .window = window,
         .input = input,
     };
 
@@ -117,11 +136,30 @@ pub fn init(
     self.shadow_map = try FrameBuffer.initDepth(2048, 2048);
     errdefer self.shadow_map.deinit();
 
+    const size = self.framebufferSize();
+    self.gbuffer = try GBuffer.init(size[0], size[1]);
+    errdefer self.gbuffer.deinit();
+
+    self.fullscreen = FullscreenTriangle.init();
+    errdefer self.fullscreen.deinit();
+
+    const composite_id = self.shaders.composite.id;
+    self.composite_uniforms = .{
+        .g_position = gl.glGetUniformLocation(composite_id, "gPosition"),
+        .g_normal = gl.glGetUniformLocation(composite_id, "gNormal"),
+        .g_albedo = gl.glGetUniformLocation(composite_id, "gAlbedo"),
+        .shadow_map = gl.glGetUniformLocation(composite_id, "shadowMap"),
+        .light_position = gl.glGetUniformLocation(composite_id, "lightPosition"),
+        .light_intensity = gl.glGetUniformLocation(composite_id, "lightIntensity"),
+        .light_vp = gl.glGetUniformLocation(composite_id, "lightVP"),
+        .background = gl.glGetUniformLocation(composite_id, "background"),
+    };
+
     errdefer self.deinitObjects(allocator);
 
     const floor = try Mesh.init(
         allocator,
-        &self.shaders.lit,
+        &self.shaders.gbuffer,
         &self.shaders.depth,
         .{
             .positions = &floor_positions,
@@ -167,18 +205,64 @@ pub fn render(ptr: *anyopaque) void {
         },
     };
 
-    // for shadows
+    // shadows pass
     self.shadow_map.beginDepthPass();
     for (self.scene_objects.items) |item| {
         item.renderShadow(ctx);
     }
     self.shadow_map.endDepthPass();
 
-    // regular render
-    self.shadow_map.depth.bind(RenderContext.shadow_map_unit);
+    // geometry pass
+    const size = self.framebufferSize();
+    self.gbuffer.resize(size[0], size[1]);
+    self.gbuffer.beginGeometryPass();
     for (self.scene_objects.items) |item| {
         item.render(ctx);
     }
+    self.gbuffer.endGeometryPass();
+
+    // composite pass
+    self.renderComposite(ctx);
+}
+
+fn renderComposite(self: *FinalProject, ctx: RenderContext) void {
+    gl.glDisable(gl.GL_DEPTH_TEST);
+    defer gl.glEnable(gl.GL_DEPTH_TEST);
+
+    self.shaders.composite.bind();
+    const uniforms = self.composite_uniforms;
+
+    self.gbuffer.bindTextures(
+        RenderContext.g_position_unit,
+        RenderContext.g_normal_unit,
+        RenderContext.g_albedo_unit,
+    );
+    self.shadow_map.depth.bind(RenderContext.shadow_map_unit);
+
+    gl.glUniform1i(uniforms.g_position, RenderContext.g_position_unit);
+    gl.glUniform1i(uniforms.g_normal, RenderContext.g_normal_unit);
+    gl.glUniform1i(uniforms.g_albedo, RenderContext.g_albedo_unit);
+    gl.glUniform1i(uniforms.shadow_map, RenderContext.shadow_map_unit);
+
+    switch (self.light) {
+        .pointlight => |light| {
+            gl.glUniform3fv(uniforms.light_position, 1, @ptrCast(&light.position.data));
+            gl.glUniform3fv(uniforms.light_intensity, 1, @ptrCast(&light.intensity.data));
+        },
+    }
+
+    const light_vp = ctx.lighting.?.shadow_view_projection.?;
+    gl.glUniformMatrix4fv(uniforms.light_vp, 1, gl.GL_FALSE, @ptrCast(&light_vp.data[0][0]));
+    gl.glUniform3fv(uniforms.background, 1, @ptrCast(&self.background.data));
+
+    self.fullscreen.draw();
+}
+
+fn framebufferSize(self: *const FinalProject) [2]gl.GLsizei {
+    var width: c_int = 0;
+    var height: c_int = 0;
+    glfw.glfwGetFramebufferSize(self.window.window, &width, &height);
+    return .{ width, height };
 }
 
 pub fn update(ptr: *anyopaque, dt: f32) void {
@@ -219,6 +303,8 @@ pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
     self.textures.deinit();
     self.models.deinit();
     self.shadow_map.deinit();
+    self.gbuffer.deinit();
+    self.fullscreen.deinit();
 
     allocator.destroy(self);
 }
@@ -270,7 +356,7 @@ fn addAnimatedModel(
 
     const animated_model = try AnimatedModel.init(
         allocator,
-        &self.shaders.lit,
+        &self.shaders.gbuffer,
         &self.shaders.depth,
         model,
     );
@@ -294,7 +380,7 @@ fn addStaticModel(
 
     const static_model = try StaticModel.init(
         allocator,
-        &self.shaders.lit,
+        &self.shaders.gbuffer,
         &self.shaders.depth,
         &self.textures,
         &model,
