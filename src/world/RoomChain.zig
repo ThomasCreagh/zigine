@@ -11,6 +11,10 @@ const TextureManager = @import("../graphics/TextureManager.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const ArrayList = std.ArrayList;
+const RoomNode = rooms.RoomNode;
+const Facing = rooms.Facing;
+const Cell = rooms.Cell;
+const Move = rooms.Move;
 
 const RoomChain = @This();
 
@@ -19,8 +23,8 @@ pub const max_visible = 32;
 
 pub const Room = struct {
     n: i64,
-    node: rooms.RoomNode,
-    move: rooms.Move,
+    node: RoomNode,
+    move: Move,
 };
 
 const Meshes = std.EnumArray(rooms.RoomMesh, *StaticModel);
@@ -28,7 +32,7 @@ const Meshes = std.EnumArray(rooms.RoomMesh, *StaticModel);
 seed: u64,
 // the room the player is in, and where it is
 current_n: i64 = 0,
-current: rooms.RoomNode = .{
+current: RoomNode = .{
     .entry = .{ .x = 0, .y = 0, .z = 0 },
     .facing = .north,
 },
@@ -85,13 +89,44 @@ pub fn update(self: *RoomChain, camera_position: zalg.Vec3) void {
 // for now, the first 10 rooms from current, like before
 fn updateVisible(self: *RoomChain) void {
     self.visible.clearRetainingCapacity();
+    self.walkN(.forward);
+    self.walkN(.backwards);
+}
+
+const walkDir = enum { forward, backwards };
+
+fn walkN(self: *RoomChain, walk_dir: walkDir) void {
+    var n = self.current_n;
+    var per_loop: i64 = 1;
+
+    if (walk_dir == .backwards) {
+        n -= 1;
+        per_loop = -1;
+    }
 
     var node = self.current;
-    var n = self.current_n;
-    while (n < self.current_n + 10) : (n += 1) {
+    var stop_after = false;
+    var dirs: [4]bool = @splat(false);
+    dirs[@backingInt(node.facing)] = true;
+    var dir_count: usize = 1;
+
+    while (self.visible.items.len < max_visible) : (n += per_loop) {
         const move = rooms.moveFor(self.seed, n);
+
+        if (walk_dir == .backwards) node = rooms.prev(node, move);
         self.visible.appendAssumeCapacity(.{ .n = n, .node = node, .move = move });
-        node = rooms.next(node, move);
+
+        if (stop_after) break;
+        if (rooms.meshFor(move) == .stairs) stop_after = true;
+
+        const d = @backingInt(node.facing);
+        if (dirs[d] == false) {
+            dirs[d] = true;
+            dir_count += 1;
+        }
+        if (dir_count > 2) break;
+
+        if (walk_dir == .forward) node = rooms.next(node, move);
     }
 }
 
