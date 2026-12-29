@@ -8,19 +8,15 @@ const zalg = @import("zalgebra");
 const c = @import("../c.zig");
 const gl = c.glad;
 const glfw = c.glfw;
-const rooms = @import("../world/rooms.zig");
 const obj_loader = @import("../graphics/obj_loader.zig");
 const Camera = @import("../graphics/Camera.zig");
 const Light = @import("../graphics/light.zig").Light;
 const ModelManager = @import("../graphics/ModelManager.zig");
 const AnimatedModel = @import("../graphics/objects/AnimatedModel.zig");
 const StaticModel = @import("../graphics/objects/StaticModel.zig");
-const Mesh = @import("../graphics/objects/Mesh.zig");
-const Skybox = @import("../graphics/objects/Skybox.zig");
 const FrameBuffer = @import("../graphics/opengl/FrameBuffer.zig");
 const GBuffer = @import("../graphics/opengl/GBuffer.zig");
 const FullscreenTriangle = @import("../graphics/objects/FullscreenTriangle.zig");
-const Texture = @import("../graphics/opengl/Texture.zig");
 const RenderContext = @import("../graphics/RenderContext.zig");
 const SceneObjects = @import("../graphics/SceneObject.zig");
 const ShaderManager = @import("../graphics/ShaderManager.zig");
@@ -28,8 +24,8 @@ const TextureManager = @import("../graphics/TextureManager.zig");
 const Transform = @import("../graphics/Transform.zig");
 const Input = @import("../Input.zig");
 const Window = @import("../Window.zig");
+const RoomChain = @import("../world/RoomChain.zig");
 const Scene = @import("Scene.zig");
-const sigmoid = @import("../utils/maths.zig").sigmoid;
 
 const FinalProject = @This();
 
@@ -41,23 +37,11 @@ const vtable: Scene.VTable = .{
     .deinit = deinit,
 };
 
-// just under the test room's ceiling (y = 300), until rooms get their own lights
+// starts just under room 0's ceiling (y = 300), then follows the camera
 const light_position = zalg.Vec3.new(0, 280, 0);
 const light_intensity = zalg.Vec3.new(2e5, 2e5, 2e5);
 
-const seed: u64 = 1;
-
-const floor_positions: [12]f32 = .{
-    -1050.0, -10.6, 800.0,
-    550.0,   -10.6, 800.0,
-    550.0,   -10.6, -800.0,
-    -1050.0, -10.6, -800.0,
-};
-
-const floor_indices: [6]u32 = .{
-    0, 1, 2,
-    0, 2, 3,
-};
+const room_seed: u64 = 1;
 
 // uniform locations in composite.frag
 const CompositeUniforms = struct {
@@ -89,14 +73,8 @@ fullscreen: FullscreenTriangle = undefined,
 composite_uniforms: CompositeUniforms = undefined,
 debug_view: DebugView = .final,
 background: zalg.Vec3 = zalg.Vec3.new(0, 0, 0),
-bot: *AnimatedModel = undefined,
-fish: *StaticModel = undefined,
+room_chain: RoomChain = undefined,
 time: f32 = 0.0,
-
-fish_vert_dir: f32 = 1,
-fish_vert_sig: f32 = 0,
-fish_rot_dir: f32 = 1,
-fish_rot_sig: f32 = 0,
 
 pub fn init(
     io: Io,
@@ -118,7 +96,7 @@ pub fn init(
 
     try self.camera.init();
 
-    // at the test room's south opening, eye height, looking north into it
+    // at room 0's south opening, eye height, looking north into it
     self.camera.transform.position = zalg.Vec3.new(0, 160, 300);
     self.camera.transform.rotation = zalg.Vec3.new(0, 0, 0);
     self.camera.near_plane = 1;
@@ -166,66 +144,17 @@ pub fn init(
         .debug_view = gl.glGetUniformLocation(composite_id, "debugView"),
     };
 
+    self.room_chain = try RoomChain.init(
+        io,
+        allocator,
+        &self.shaders.gbuffer,
+        &self.shaders.depth,
+        &self.textures,
+        room_seed,
+    );
+    errdefer self.room_chain.deinit(allocator);
+
     errdefer self.deinitObjects(allocator);
-
-    //const floor = try Mesh.init(
-    //    allocator,
-    //    &self.shaders.gbuffer,
-    //    &self.shaders.depth,
-    //    .{
-    //        .positions = &floor_positions,
-    //        .indices = &floor_indices,
-    //    },
-    //);
-    //errdefer floor.sceneObject().deinit(allocator);
-    //try self.scene_objects.append(allocator, floor.sceneObject());
-
-    //_ = try self.addStaticModel(
-    //    io,
-    //    allocator,
-    //    "models/rooms/room_turn.obj",
-    //    rooms.transformFor(.{ .entry = .{
-    //        .x = 0,
-    //        .y = 0,
-    //        .z = 0,
-    //    }, .facing = .north }, .right),
-    //);
-    //node = room 0 (cell 0,0,0, facing north)
-    var node: rooms.RoomNode = .{
-        .entry = .{ .x = 0, .y = 0, .z = 0 },
-        .facing = .north,
-    };
-    for (0..10) |n| {
-        const move = rooms.moveFor(seed, @intCast(n));
-        _ = try self.addStaticModel(
-            io,
-            allocator,
-            rooms.meshPath(rooms.meshFor(move)),
-            rooms.transformFor(node, move),
-        );
-        node = rooms.next(node, move);
-    }
-
-    //self.bot = try self.addAnimatedModel(allocator, "models/bot/bot.gltf", .{});
-    //self.bot.play(0);
-
-    //const breakdance_dancer = try self.addAnimatedModel(allocator, "models/breakdance/breakdance.glb", .{
-    //    .position = zalg.Vec3.new(-400, -10.6, -100),
-    //    .scale = zalg.Vec3.new(100, 100, 100),
-    //});
-    //breakdance_dancer.play(0);
-
-    //const flair_dancer = try self.addAnimatedModel(allocator, "models/flair/flair.glb", .{
-    //    .position = zalg.Vec3.new(-200, -10.6, -100),
-    //    .scale = zalg.Vec3.new(100, 100, 100),
-    //});
-    //flair_dancer.play(0);
-
-    //self.fish = try self.addStaticModel(io, allocator, "models/fish/fish.obj", .{
-    //    .position = zalg.Vec3.new(-200, 250, -250),
-    //    .rotation = zalg.Vec3.new(0, 2.7 * std.math.pi, 0),
-    //    .scale = zalg.Vec3.new(25, 25, 25),
-    //});
 
     return self;
 }
@@ -244,6 +173,7 @@ pub fn render(ptr: *anyopaque) void {
 
     // shadows pass
     self.shadow_map.beginDepthPass();
+    self.room_chain.renderShadow(ctx);
     for (self.scene_objects.items) |item| {
         item.renderShadow(ctx);
     }
@@ -253,6 +183,7 @@ pub fn render(ptr: *anyopaque) void {
     const size = self.framebufferSize();
     self.gbuffer.resize(size[0], size[1]);
     self.gbuffer.beginGeometryPass();
+    self.room_chain.render(ctx);
     for (self.scene_objects.items) |item| {
         item.render(ctx);
     }
@@ -308,14 +239,14 @@ pub fn update(ptr: *anyopaque, dt: f32) void {
 
     self.time += dt;
 
-    //self.updateAnimation();
     self.updateDebugView();
-    //self.updateMovingObjects(dt);
 
     self.camera.update(dt);
+    self.room_chain.update(self.camera.transform.position);
 
     // debug: the light rides along with the camera until rooms have their own lights
     self.light.setPosition(self.camera.transform.position);
+
     for (self.scene_objects.items) |item| {
         item.update(dt);
     }
@@ -341,6 +272,7 @@ pub fn getBackground(ptr: *anyopaque) zalg.Vec3 {
 pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
     const self: *FinalProject = @ptrCast(@alignCast(ptr));
     self.deinitObjects(allocator);
+    self.room_chain.deinit(allocator);
     self.shaders.deinit();
     self.textures.deinit();
     self.models.deinit();
@@ -356,43 +288,6 @@ fn updateDebugView(self: *FinalProject) void {
     const count: i32 = std.enums.values(DebugView).len;
     const next = @mod(@backingInt(self.debug_view) + 1, count);
     self.debug_view = @fromBackingInt(@intCast(next));
-}
-
-fn updateAnimation(self: *FinalProject) void {
-    if (self.input.wasPressed(glfw.GLFW_KEY_Z)) {
-        self.bot.play(0);
-    } else if (self.input.wasPressed(glfw.GLFW_KEY_X)) {
-        self.bot.play(1);
-    }
-}
-
-fn updateMovingObjects(self: *FinalProject, dt: f32) void {
-    self.updateFishVert(dt);
-    self.updateFishRotation(dt);
-}
-
-const fish_vert_speed: f32 = 1;
-const fish_vert_range: f32 = 50;
-const fish_vert_start: f32 = 225;
-
-fn updateFishVert(self: *FinalProject, dt: f32) void {
-    self.fish_vert_sig += (dt * (fish_vert_speed)) * self.fish_vert_dir;
-    if (-1 > self.fish_vert_sig or self.fish_vert_sig >= 1) {
-        self.fish_vert_dir *= -1;
-    }
-    self.fish.transform.position.data[1] = fish_vert_start + (fish_vert_range * sigmoid(f32, self.fish_vert_sig, 6, 0));
-}
-
-const fish_rot_speed: f32 = 0.5;
-const fish_rot_range: f32 = 0.6;
-const fish_rot_start: f32 = 1.7;
-
-fn updateFishRotation(self: *FinalProject, dt: f32) void {
-    self.fish_rot_sig += (dt * (fish_rot_speed)) * self.fish_rot_dir;
-    if (-1 > self.fish_rot_sig or self.fish_rot_sig >= 1) {
-        self.fish_rot_dir *= -1;
-    }
-    self.fish.transform.rotation.data[1] = (fish_rot_start + (fish_rot_range * sigmoid(f32, self.fish_rot_sig, 6, 0))) * std.math.pi;
 }
 
 fn addAnimatedModel(
