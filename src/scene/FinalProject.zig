@@ -45,6 +45,8 @@ const vtable: Scene.VTable = .{
 const light_position = zalg.Vec3.new(0, 280, 0);
 const light_intensity = zalg.Vec3.new(2e5, 2e5, 2e5);
 
+const seed: u64 = 1;
+
 const floor_positions: [12]f32 = .{
     -1050.0, -10.6, 800.0,
     550.0,   -10.6, 800.0,
@@ -166,49 +168,64 @@ pub fn init(
 
     errdefer self.deinitObjects(allocator);
 
-    const floor = try Mesh.init(
-        allocator,
-        &self.shaders.gbuffer,
-        &self.shaders.depth,
-        .{
-            .positions = &floor_positions,
-            .indices = &floor_indices,
-        },
-    );
-    errdefer floor.sceneObject().deinit(allocator);
-    try self.scene_objects.append(allocator, floor.sceneObject());
+    //const floor = try Mesh.init(
+    //    allocator,
+    //    &self.shaders.gbuffer,
+    //    &self.shaders.depth,
+    //    .{
+    //        .positions = &floor_positions,
+    //        .indices = &floor_indices,
+    //    },
+    //);
+    //errdefer floor.sceneObject().deinit(allocator);
+    //try self.scene_objects.append(allocator, floor.sceneObject());
 
-    _ = try self.addStaticModel(
-        io,
-        allocator,
-        "models/rooms/room_turn.obj",
-        rooms.transformFor(.{ .entry = .{
-            .x = 0,
-            .y = 0,
-            .z = 0,
-        }, .facing = .north }, .right),
-    );
+    //_ = try self.addStaticModel(
+    //    io,
+    //    allocator,
+    //    "models/rooms/room_turn.obj",
+    //    rooms.transformFor(.{ .entry = .{
+    //        .x = 0,
+    //        .y = 0,
+    //        .z = 0,
+    //    }, .facing = .north }, .right),
+    //);
+    //node = room 0 (cell 0,0,0, facing north)
+    var node: rooms.RoomNode = .{
+        .entry = .{ .x = 0, .y = 0, .z = 0 },
+        .facing = .north,
+    };
+    for (0..10) |n| {
+        const move = rooms.moveFor(seed, @intCast(n));
+        _ = try self.addStaticModel(
+            io,
+            allocator,
+            rooms.meshPath(rooms.meshFor(move)),
+            rooms.transformFor(node, move),
+        );
+        node = rooms.next(node, move);
+    }
 
-    self.bot = try self.addAnimatedModel(allocator, "models/bot/bot.gltf", .{});
-    self.bot.play(0);
+    //self.bot = try self.addAnimatedModel(allocator, "models/bot/bot.gltf", .{});
+    //self.bot.play(0);
 
-    const breakdance_dancer = try self.addAnimatedModel(allocator, "models/breakdance/breakdance.glb", .{
-        .position = zalg.Vec3.new(-400, -10.6, -100),
-        .scale = zalg.Vec3.new(100, 100, 100),
-    });
-    breakdance_dancer.play(0);
+    //const breakdance_dancer = try self.addAnimatedModel(allocator, "models/breakdance/breakdance.glb", .{
+    //    .position = zalg.Vec3.new(-400, -10.6, -100),
+    //    .scale = zalg.Vec3.new(100, 100, 100),
+    //});
+    //breakdance_dancer.play(0);
 
-    const flair_dancer = try self.addAnimatedModel(allocator, "models/flair/flair.glb", .{
-        .position = zalg.Vec3.new(-200, -10.6, -100),
-        .scale = zalg.Vec3.new(100, 100, 100),
-    });
-    flair_dancer.play(0);
+    //const flair_dancer = try self.addAnimatedModel(allocator, "models/flair/flair.glb", .{
+    //    .position = zalg.Vec3.new(-200, -10.6, -100),
+    //    .scale = zalg.Vec3.new(100, 100, 100),
+    //});
+    //flair_dancer.play(0);
 
-    self.fish = try self.addStaticModel(io, allocator, "models/fish/fish.obj", .{
-        .position = zalg.Vec3.new(-200, 250, -250),
-        .rotation = zalg.Vec3.new(0, 2.7 * std.math.pi, 0),
-        .scale = zalg.Vec3.new(25, 25, 25),
-    });
+    //self.fish = try self.addStaticModel(io, allocator, "models/fish/fish.obj", .{
+    //    .position = zalg.Vec3.new(-200, 250, -250),
+    //    .rotation = zalg.Vec3.new(0, 2.7 * std.math.pi, 0),
+    //    .scale = zalg.Vec3.new(25, 25, 25),
+    //});
 
     return self;
 }
@@ -291,11 +308,14 @@ pub fn update(ptr: *anyopaque, dt: f32) void {
 
     self.time += dt;
 
-    self.updateAnimation();
+    //self.updateAnimation();
     self.updateDebugView();
-    self.updateMovingObjects(dt);
+    //self.updateMovingObjects(dt);
 
     self.camera.update(dt);
+
+    // debug: the light rides along with the camera until rooms have their own lights
+    self.light.setPosition(self.camera.transform.position);
     for (self.scene_objects.items) |item| {
         item.update(dt);
     }

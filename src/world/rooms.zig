@@ -115,6 +115,14 @@ pub fn meshFor(move: Move) RoomMesh {
     };
 }
 
+pub fn meshPath(mesh: RoomMesh) []const u8 {
+    return switch (mesh) {
+        .straight => "models/rooms/room_straight.obj",
+        .turn => "models/rooms/room_turn.obj",
+        .stairs => "models/rooms/room_stairs.obj",
+    };
+}
+
 pub fn transformFor(node: RoomNode, move: Move) Transform {
     var position: zalg.Vec3 = .new(
         @as(f32, @floatFromInt(node.entry.x)) * cell_width,
