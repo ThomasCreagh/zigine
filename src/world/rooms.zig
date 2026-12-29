@@ -18,6 +18,7 @@ pub const Facing = enum { north, east, south, west };
 pub const Cell = struct { x: i32, y: i32, z: i32 };
 pub const RoomNode = struct { entry: Cell, facing: Facing };
 pub const RoomMesh = enum { straight, turn, stairs };
+pub const Room = struct { n: i64, node: RoomNode, move: Move };
 
 pub fn moveFor(seed: u64, n: i64) Move {
     const hash_value = hash(seed, asBytes(&n));
@@ -145,4 +146,29 @@ pub fn transformFor(node: RoomNode, move: Move) Transform {
         .position = position,
         .rotation = zalg.Vec3.new(0, angle + extra, 0),
     };
+}
+
+pub fn sharesCell(a: Room, b: Room) bool {
+    var a_buf: [2]Cell = undefined;
+    var b_buf: [2]Cell = undefined;
+
+    for (cells(a, &a_buf)) |a_cell| {
+        for (cells(b, &b_buf)) |b_cell| {
+            if (std.meta.eql(a_cell, b_cell)) return true;
+        }
+    }
+    return false;
+}
+
+fn cells(room: Room, buf: *[2]Cell) []Cell {
+    buf[0] = room.node.entry;
+
+    var other = room.node.entry;
+    switch (room.move) {
+        .up => other.y += 1,
+        .down => other.y -= 1,
+        else => return buf[0..1],
+    }
+    buf[1] = other;
+    return buf[0..2];
 }

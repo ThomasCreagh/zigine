@@ -15,17 +15,12 @@ const RoomNode = rooms.RoomNode;
 const Facing = rooms.Facing;
 const Cell = rooms.Cell;
 const Move = rooms.Move;
+const Room = rooms.Room;
 
 const RoomChain = @This();
 
 // most rooms drawn at once, the window rules stop well before this
 pub const max_visible = 32;
-
-pub const Room = struct {
-    n: i64,
-    node: RoomNode,
-    move: Move,
-};
 
 const Meshes = std.EnumArray(rooms.RoomMesh, *StaticModel);
 
@@ -84,49 +79,72 @@ pub fn update(self: *RoomChain, camera_position: zalg.Vec3) void {
     self.updateVisible();
 }
 
-// TODO (part B): replace with the window rules, walking forward and back from
-// current until one room past a turn or stairs, an occupied cell, or max_visible.
-// for now, the first 10 rooms from current, like before
-fn updateVisible(self: *RoomChain) void {
-    self.visible.clearRetainingCapacity();
-    self.walkN(.forward);
-    self.walkN(.backwards);
-}
+const WalkDir = enum { forward, backward };
+const Walker = struct {
+    dir: WalkDir,
+    n: i64,
+    node: RoomNode,
+    dirs: [4]bool = @splat(false),
+    dir_count: usize = 1,
+    stop_after: bool = false,
+    done: bool = false,
+    count: usize = 0,
 
-const walkDir = enum { forward, backwards };
-
-fn walkN(self: *RoomChain, walk_dir: walkDir) void {
-    var n = self.current_n;
-    var per_loop: i64 = 1;
-
-    if (walk_dir == .backwards) {
-        n -= 1;
-        per_loop = -1;
+    fn init(dir: WalkDir, n: i64, node: RoomNode) Walker {
+        var walker: Walker = .{ .dir = dir, .n = n, .node = node };
+        walker.dirs[@backingInt(node.facing)] = true;
+        return walker;
     }
 
-    var node = self.current;
-    var stop_after = false;
-    var dirs: [4]bool = @splat(false);
-    dirs[@backingInt(node.facing)] = true;
-    var dir_count: usize = 1;
-
-    while (self.visible.items.len < max_visible) : (n += per_loop) {
-        const move = rooms.moveFor(self.seed, n);
-
-        if (walk_dir == .backwards) node = rooms.prev(node, move);
-        self.visible.appendAssumeCapacity(.{ .n = n, .node = node, .move = move });
-
-        if (stop_after) break;
-        if (rooms.meshFor(move) == .stairs) stop_after = true;
-
-        const d = @backingInt(node.facing);
-        if (dirs[d] == false) {
-            dirs[d] = true;
-            dir_count += 1;
+    fn step(self: *Walker, chain: *RoomChain) void {
+        if (self.count >= max_visible / 2) {
+            self.done = true;
+            return;
         }
-        if (dir_count > 2) break;
+        const move = rooms.moveFor(chain.seed, self.n);
 
-        if (walk_dir == .forward) node = rooms.next(node, move);
+        if (self.dir == .backward) self.node = rooms.prev(self.node, move);
+
+        const this = Room{ .n = self.n, .node = self.node, .move = move };
+
+        for (chain.visible.items) |other| {
+            if (rooms.sharesCell(this, other)) {
+                self.done = true;
+                return;
+            }
+        }
+
+        chain.visible.appendAssumeCapacity(this);
+        self.count += 1;
+
+        if (self.stop_after) {
+            self.done = true;
+            return;
+        }
+        if (rooms.meshFor(move) == .stairs) self.stop_after = true;
+
+        const d = @backingInt(self.node.facing);
+        if (self.dirs[d] == false) {
+            self.dirs[d] = true;
+            self.dir_count += 1;
+        }
+        if (self.dir_count > 2) {
+            self.done = true;
+            return;
+        }
+
+        if (self.dir == .forward) self.node = rooms.next(self.node, move);
+        if (self.dir == .forward) self.n += 1 else self.n -= 1;
+    }
+};
+
+fn updateVisible(self: *RoomChain) void {
+    self.visible.clearRetainingCapacity();
+    var forward = Walker.init(.forward, self.current_n, self.current);
+    var backward = Walker.init(.backward, self.current_n - 1, self.current);
+    while (!forward.done or !backward.done) {
+        if (!forward.done) forward.step(self);
+        if (!backward.done) backward.step(self);
     }
 }
 
