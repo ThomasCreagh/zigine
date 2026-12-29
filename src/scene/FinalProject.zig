@@ -8,6 +8,7 @@ const zalg = @import("zalgebra");
 const c = @import("../c.zig");
 const gl = c.glad;
 const glfw = c.glfw;
+const rooms = @import("../world/rooms.zig");
 const obj_loader = @import("../graphics/obj_loader.zig");
 const Camera = @import("../graphics/Camera.zig");
 const Light = @import("../graphics/light.zig").Light;
@@ -40,8 +41,9 @@ const vtable: Scene.VTable = .{
     .deinit = deinit,
 };
 
-const light_position = zalg.Vec3.new(-254, 600, 0); // (-275, 500, 800);
-const light_intensity = zalg.Vec3.new(1e6, 1e6, 1e6); // (5e6, 5e6, 5e6);
+// just under the test room's ceiling (y = 300), until rooms get their own lights
+const light_position = zalg.Vec3.new(0, 280, 0);
+const light_intensity = zalg.Vec3.new(2e5, 2e5, 2e5);
 
 const floor_positions: [12]f32 = .{
     -1050.0, -10.6, 800.0,
@@ -106,7 +108,7 @@ pub fn init(
     self.* = .{
         .camera = .{
             .window = window,
-            .input = null,
+            .input = input,
         },
         .window = window,
         .input = input,
@@ -114,11 +116,12 @@ pub fn init(
 
     try self.camera.init();
 
-    self.camera.transform.position = zalg.Vec3.new(-254, 350, 650);
-    self.camera.transform.rotation = zalg.Vec3.new(-0.3, 0, 0);
-    self.camera.near_plane = 100;
+    // at the test room's south opening, eye height, looking north into it
+    self.camera.transform.position = zalg.Vec3.new(0, 160, 300);
+    self.camera.transform.rotation = zalg.Vec3.new(0, 0, 0);
+    self.camera.near_plane = 1;
     self.camera.far_plane = 2500;
-    self.camera.position_speed = 500;
+    self.camera.position_speed = 300;
 
     self.shaders = try ShaderManager.init(io, allocator);
     errdefer self.shaders.deinit();
@@ -133,8 +136,8 @@ pub fn init(
         .pointlight = .{
             .position = light_position,
             .intensity = light_intensity,
-            .near_plane = 300.0,
-            .far_plane = 800.0,
+            .near_plane = 10.0,
+            .far_plane = 400.0,
         },
     };
 
@@ -174,6 +177,17 @@ pub fn init(
     );
     errdefer floor.sceneObject().deinit(allocator);
     try self.scene_objects.append(allocator, floor.sceneObject());
+
+    _ = try self.addStaticModel(
+        io,
+        allocator,
+        "models/rooms/room_turn.obj",
+        rooms.transformFor(.{ .entry = .{
+            .x = 0,
+            .y = 0,
+            .z = 0,
+        }, .facing = .north }, .right),
+    );
 
     self.bot = try self.addAnimatedModel(allocator, "models/bot/bot.gltf", .{});
     self.bot.play(0);
@@ -260,7 +274,7 @@ fn renderComposite(self: *FinalProject, ctx: RenderContext) void {
     const light_vp = ctx.lighting.?.shadow_view_projection.?;
     gl.glUniformMatrix4fv(uniforms.light_vp, 1, gl.GL_FALSE, @ptrCast(&light_vp.data[0][0]));
     gl.glUniform3fv(uniforms.background, 1, @ptrCast(&self.background.data));
-    gl.glUniform1i(uniforms.debug_view, @intFromEnum(self.debug_view));
+    gl.glUniform1i(uniforms.debug_view, @backingInt(self.debug_view));
 
     self.fullscreen.draw();
 }
@@ -320,8 +334,8 @@ pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
 fn updateDebugView(self: *FinalProject) void {
     if (!self.input.wasPressed(glfw.GLFW_KEY_G)) return;
     const count: i32 = std.enums.values(DebugView).len;
-    const next = @mod(@intFromEnum(self.debug_view) + 1, count);
-    self.debug_view = @enumFromInt(next);
+    const next = @mod(@backingInt(self.debug_view) + 1, count);
+    self.debug_view = @fromBackingInt(@intCast(next));
 }
 
 fn updateAnimation(self: *FinalProject) void {

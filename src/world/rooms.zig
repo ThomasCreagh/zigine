@@ -1,14 +1,23 @@
 const std = @import("std");
+const zalg = @import("zalgebra");
+
+const Transform = @import("../graphics/Transform.zig");
+
 const asBytes = std.mem.asBytes;
 const hash = std.hash.Wyhash.hash;
+const pi = std.math.pi;
 
 // same order as Move: left, right, up, down, straight
 const weights = [_]u64{ 2, 2, 1, 1, 1 };
+
+const cell_width: f32 = 400;
+const cell_height: f32 = 300;
 
 pub const Move = enum { left, right, up, down, straight };
 pub const Facing = enum { north, east, south, west };
 pub const Cell = struct { x: i32, y: i32, z: i32 };
 pub const RoomNode = struct { entry: Cell, facing: Facing };
+pub const RoomMesh = enum { straight, turn, stairs };
 
 pub fn moveFor(seed: u64, n: i64) Move {
     const hash_value = hash(seed, asBytes(&n));
@@ -96,4 +105,36 @@ pub fn prev(next_node: RoomNode, move: Move) RoomNode {
     };
 
     return .{ .entry = entry, .facing = facing };
+}
+
+pub fn meshFor(move: Move) RoomMesh {
+    return switch (move) {
+        .straight => .straight,
+        .left, .right => .turn,
+        .up, .down => .stairs,
+    };
+}
+
+pub fn transformFor(node: RoomNode, move: Move) Transform {
+    var position: zalg.Vec3 = .new(
+        @as(f32, @floatFromInt(node.entry.x)) * cell_width,
+        @as(f32, @floatFromInt(node.entry.y)) * cell_height,
+        @as(f32, @floatFromInt(node.entry.z)) * cell_width,
+    );
+    if (move == .down) position.data[1] -= cell_height;
+    const angle: f32 = switch (node.facing) {
+        .north => 0,
+        .east => -pi / 2.0,
+        .south => pi,
+        .west => pi / 2.0,
+    };
+    const extra: f32 = switch (move) {
+        .straight, .right, .up => 0,
+        .down => pi,
+        .left => -pi / 2.0,
+    };
+    return .{
+        .position = position,
+        .rotation = zalg.Vec3.new(0, angle + extra, 0),
+    };
 }
