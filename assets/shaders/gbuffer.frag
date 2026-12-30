@@ -14,13 +14,20 @@ in vec4 lightSpacePosition;
 uniform vec3 diffuseColour;
 uniform sampler2D diffuseTexture;
 uniform bool hasDiffuseTexture;
+uniform bool hasDebugTint;
+uniform vec3 debugTint;
 
 void main()
 {
     gPosition = vec4(worldPosition, 1.0);
-    gNormal = vec4(normalize(worldNormal), 0.0);
+    vec3 normal = normalize(worldNormal);
+    if (!gl_FrontFacing) normal = -normal;
+    gNormal = vec4(normal, 0.0);
     gAlbedo = vec4(diffuseColour, 0.0);
     if (hasDiffuseTexture) {
         gAlbedo.rgb *= texture(diffuseTexture, uv).rgb;
+    }
+    if (hasDebugTint) {
+        gAlbedo.rgb = mix(gAlbedo.rgb, debugTint, 0.6);
     }
 }

@@ -48,7 +48,7 @@ pub fn init(width: gl.GLsizei, height: gl.GLsizei) !GBuffer {
     attach(gl.GL_COLOR_ATTACHMENT0, self.position);
     attach(gl.GL_COLOR_ATTACHMENT1, self.normal);
     attach(gl.GL_COLOR_ATTACHMENT2, self.albedo);
-    attach(gl.GL_DEPTH_ATTACHMENT, self.depth);
+    attach(gl.GL_DEPTH_STENCIL_ATTACHMENT, self.depth);
 
     const draw_buffers = [_]gl.GLenum{
         gl.GL_COLOR_ATTACHMENT0,
@@ -80,7 +80,7 @@ pub fn beginGeometryPass(self: *const GBuffer) void {
 
     // zero everywhere, so position.w == 0 means nothing was drawn there
     gl.glClearColor(0, 0, 0, 0);
-    gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT);
+    gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT | gl.GL_STENCIL_BUFFER_BIT);
 }
 
 pub fn endGeometryPass(self: *const GBuffer) void {
@@ -116,9 +116,9 @@ fn allocate(self: *GBuffer, width: gl.GLsizei, height: gl.GLsizei) void {
     allocateTexture(self.normal, width, height, normal_format);
     allocateTexture(self.albedo, width, height, albedo_format);
     allocateTexture(self.depth, width, height, .{
-        .internal_format = gl.GL_DEPTH_COMPONENT24,
-        .format = gl.GL_DEPTH_COMPONENT,
-        .data_type = gl.GL_FLOAT,
+        .internal_format = gl.GL_DEPTH24_STENCIL8,
+        .format = gl.GL_DEPTH_STENCIL,
+        .data_type = gl.GL_UNSIGNED_INT_24_8,
     });
 }
 

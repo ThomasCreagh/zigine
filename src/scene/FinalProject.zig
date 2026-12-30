@@ -37,7 +37,7 @@ const vtable: Scene.VTable = .{
     .deinit = deinit,
 };
 
-// starts just under room 0's ceiling (y = 300), then follows the camera
+// the shadow casting light, moved to the current room's light every frame
 const light_position = zalg.Vec3.new(0, 280, 0);
 const light_intensity = zalg.Vec3.new(2e5, 2e5, 2e5);
 
@@ -54,6 +54,9 @@ const CompositeUniforms = struct {
     light_vp: gl.GLint,
     background: gl.GLint,
     debug_view: gl.GLint,
+    room_light_positions: gl.GLint,
+    room_light_intensities: gl.GLint,
+    shadow_room: gl.GLint,
 };
 
 // what the composite pass shows, G cycles through them
@@ -142,6 +145,9 @@ pub fn init(
         .light_vp = gl.glGetUniformLocation(composite_id, "lightVP"),
         .background = gl.glGetUniformLocation(composite_id, "background"),
         .debug_view = gl.glGetUniformLocation(composite_id, "debugView"),
+        .room_light_positions = gl.glGetUniformLocation(composite_id, "roomLightPositions"),
+        .room_light_intensities = gl.glGetUniformLocation(composite_id, "roomLightIntensities"),
+        .shadow_room = gl.glGetUniformLocation(composite_id, "shadowRoom"),
     };
 
     self.room_chain = try RoomChain.init(
@@ -224,6 +230,12 @@ fn renderComposite(self: *FinalProject, ctx: RenderContext) void {
     gl.glUniform3fv(uniforms.background, 1, @ptrCast(&self.background.data));
     gl.glUniform1i(uniforms.debug_view, @backingInt(self.debug_view));
 
+    const chain = &self.room_chain;
+    gl.glUniform3fv(uniforms.room_light_positions, RoomChain.max_visible, @ptrCast(&chain.light_positions));
+    gl.glUniform3fv(uniforms.room_light_intensities, RoomChain.max_visible, @ptrCast(&chain.light_intensities));
+    // only the current room's light has a shadow map
+    gl.glUniform1i(uniforms.shadow_room, if (chain.currentLight() != null) 0 else -1);
+
     self.fullscreen.draw();
 }
 
@@ -244,8 +256,10 @@ pub fn update(ptr: *anyopaque, dt: f32) void {
     self.camera.update(dt);
     self.room_chain.update(self.camera.transform.position);
 
-    // debug: the light rides along with the camera until rooms have their own lights
-    self.light.setPosition(self.camera.transform.position);
+    if (self.room_chain.currentLight()) |light| {
+        self.light.setPosition(light.position);
+        self.light.pointlight.intensity = light.intensity;
+    }
 
     for (self.scene_objects.items) |item| {
         item.update(dt);
@@ -284,6 +298,9 @@ pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
 }
 
 fn updateDebugView(self: *FinalProject) void {
+    if (self.input.wasPressed(glfw.GLFW_KEY_T)) {
+        self.room_chain.debug_tint = !self.room_chain.debug_tint;
+    }
     if (!self.input.wasPressed(glfw.GLFW_KEY_G)) return;
     const count: i32 = std.enums.values(DebugView).len;
     const next = @mod(@backingInt(self.debug_view) + 1, count);

@@ -22,6 +22,7 @@ Controls
 - Ctrl: move down
 - Mouse: look around
 - G: cycle the G-buffer debug view (final, position, normal, albedo)
+- T: tint rooms drawn through a portal red, and the rooms they share a cell with blue
 - Esc: close the window
 
 ## Note

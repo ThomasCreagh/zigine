@@ -9,16 +9,31 @@ const pi = std.math.pi;
 
 // same order as Move: left, right, up, down, straight
 const weights = [_]u64{ 2, 2, 1, 1, 1 };
+// same order as LightKind: none, ceiling, lamp
+const light_weights = [_]u64{ 1, 3, 2 };
+// a different seed, so lights don't follow the moves
+const light_salt: u64 = 0x9e3779b97f4a7c15;
 
 pub const cell_width: f32 = 400;
 pub const cell_height: f32 = 300;
+// must match the generated room models
+pub const corridor_width: f32 = 350;
 
 pub const Move = enum { left, right, up, down, straight };
+pub const LightKind = enum { none, ceiling, lamp };
 pub const Facing = enum { north, east, south, west };
 pub const Cell = struct { x: i32, y: i32, z: i32 };
 pub const RoomNode = struct { entry: Cell, facing: Facing };
 pub const RoomMesh = enum { straight, turn, stairs };
-pub const Room = struct { n: i64, node: RoomNode, move: Move };
+pub const Room = struct {
+    n: i64,
+    node: RoomNode,
+    move: Move,
+    // drawn only through this stencil portal, 0 for none
+    portal_id: u8 = 0,
+    // shares a cell with that portal's rooms, so drawn everywhere except through it
+    exclude_id: u8 = 0,
+};
 
 pub fn moveFor(seed: u64, n: i64) Move {
     const hash_value = hash(seed, asBytes(&n));
@@ -71,6 +86,12 @@ fn step(cell: Cell, facing: Facing) Cell {
         .west => moved.x -= 1,
     }
     return moved;
+}
+
+// the cell behind the entry, facing back the way it came
+pub fn turnedAround(node: RoomNode) RoomNode {
+    const facing = opposite(node.facing);
+    return .{ .entry = step(node.entry, facing), .facing = facing };
 }
 
 pub fn next(prev_node: RoomNode, move: Move) RoomNode {
@@ -184,4 +205,34 @@ pub fn cellAt(position: zalg.Vec3) Cell {
         .y = @intFromFloat(@floor(position.y() / cell_height)),
         .z = @intFromFloat(@floor((position.z() + (cell_width / 2)) / cell_width)),
     };
+}
+
+pub fn lightFor(seed: u64, n: i64) LightKind {
+    const index = pickWeighted(&light_weights, hash(seed ^ light_salt, asBytes(&n)));
+    return @fromBackingInt(@intCast(index));
+}
+
+// stairs have no flat floor for a lamp, so theirs hangs from the ceiling too
+pub fn lightPosition(room: Room, kind: LightKind) zalg.Vec3 {
+    const stairs = meshFor(room.move) == .stairs;
+    const height: f32 = if (stairs) 2 * cell_height else cell_height;
+    const local = if (kind == .lamp and !stairs)
+        zalg.Vec4.new(corridor_width / 2 - 40, 120, 0, 1)
+    else
+        zalg.Vec4.new(0, height - 20, 0, 1);
+    const world = transformFor(room.node, room.move).matrix().mulByVec4(local);
+    return zalg.Vec3.new(world.x(), world.y(), world.z());
+}
+
+fn pickWeighted(table: []const u64, value: u64) usize {
+    var total: u64 = 0;
+    for (table) |x| total += x;
+    const rand = value % total;
+
+    var p: u64 = 0;
+    for (table, 0..) |x, i| {
+        if (p + x > rand) return i;
+        p += x;
+    }
+    unreachable;
 }
