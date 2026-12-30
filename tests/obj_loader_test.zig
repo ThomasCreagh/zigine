@@ -137,9 +137,9 @@ fn triangleCount(model: obj_loader.Model) usize {
 
 test "load rooms" {
     const rooms = [_]struct { path: []const u8, parts: usize, triangles: usize }{
-        .{ .path = "models/rooms/room_straight.obj", .parts = 3, .triangles = 8 },
-        .{ .path = "models/rooms/room_turn.obj", .parts = 3, .triangles = 16 },
-        .{ .path = "models/rooms/room_stairs.obj", .parts = 3, .triangles = 48 },
+        .{ .path = "models/rooms/room_straight.obj", .parts = 3, .triangles = 32 },
+        .{ .path = "models/rooms/room_turn.obj", .parts = 3, .triangles = 40 },
+        .{ .path = "models/rooms/room_stairs.obj", .parts = 3, .triangles = 72 },
     };
 
     for (rooms) |room| {

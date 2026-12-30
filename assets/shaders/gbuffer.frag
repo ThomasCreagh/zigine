@@ -16,13 +16,14 @@ uniform sampler2D diffuseTexture;
 uniform bool hasDiffuseTexture;
 uniform bool hasDebugTint;
 uniform vec3 debugTint;
+uniform int roomSlot;
 
 void main()
 {
     gPosition = vec4(worldPosition, 1.0);
     vec3 normal = normalize(worldNormal);
     if (!gl_FrontFacing) normal = -normal;
-    gNormal = vec4(normal, 0.0);
+    gNormal = vec4(normal, float(roomSlot));
     gAlbedo = vec4(diffuseColour, 0.0);
     if (hasDiffuseTexture) {
         gAlbedo.rgb *= texture(diffuseTexture, uv).rgb;

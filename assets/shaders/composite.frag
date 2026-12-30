@@ -9,11 +9,18 @@ uniform vec3 lightPosition, lightIntensity, background;
 uniform mat4 lightVP;
 uniform int debugView;
 
-float calculateShadow(vec4 lightSpace) {
+uniform vec3 roomLightPositions[32];
+uniform vec3 roomLightIntensities[32];
+uniform int shadowRoom;
+
+float calculateShadow(vec4 lightSpace, float cosine) {
     if (lightSpace.w <= 0.0) {
         return 1.0;
     }
     vec3 ndc = lightSpace.xyz / lightSpace.w;
+    if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0 || ndc.z < -1.0) {
+        return 1.0;
+    }
     vec3 shadowCoords = ndc * 0.5 + 0.5;
     vec2 shadowUV = shadowCoords.xy;
     float depth = shadowCoords.z;
@@ -21,7 +28,8 @@ float calculateShadow(vec4 lightSpace) {
         return 1.0;
     }
     float existingDepth = texture(shadowMap, shadowUV).r;
-    if (depth >= existingDepth + 1e-3) {
+    float bias = clamp(0.002 * tan(acos(cosine)), 0.0005, 0.01);
+    if (depth >= existingDepth + bias) {
         return 0.2;
     }
     return 1.0;
@@ -38,6 +46,10 @@ void main()
         return;
     }
 
+    int slot = int(normal.w + 0.5);
+    vec3 lightPos = roomLightPositions[slot];
+    vec3 intensity = roomLightIntensities[slot];
+
     if (debugView == 1) {
         finalColour = fract(position.xyz / 100.0);
         return;
@@ -48,13 +60,15 @@ void main()
         finalColour = albedo.rgb;
         return;
     } else if (debugView == 0) {
-        vec3 toLight = lightPosition - position.xyz;
+        vec3 toLight = lightPos - position.xyz;
         float r = length(toLight);
         vec3 L = normalize(toLight);
         float cosine = max(dot(normal.xyz, L), 0.0);
-        vec4 lightSpacePosition = lightVP * vec4(position.xyz, 1.0);
-        float shadow = calculateShadow(lightSpacePosition);
-        vec3 litColour = shadow * albedo.rgb * lightIntensity * cosine / (r * r);
+        vec4 lightSpacePosition = lightVP * vec4(position.xyz + normal.xyz * 3.0, 1.0);
+        bool receivesShadow = slot == shadowRoom && normal.y > 0.3;
+        float shadow = receivesShadow ? calculateShadow(lightSpacePosition, cosine) : 1.0;
+        vec3 ambient = 0.03 * albedo.rgb;
+        vec3 litColour = ambient + shadow * albedo.rgb * intensity * cosine / (r * r);
         vec3 toneMap = litColour / (1.0 + litColour);
         vec3 gamma = pow(toneMap, vec3(1.0 / 2.2));
         finalColour = gamma;
