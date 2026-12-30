@@ -10,8 +10,8 @@ const pi = std.math.pi;
 // same order as Move: left, right, up, down, straight
 const weights = [_]u64{ 2, 2, 1, 1, 1 };
 
-const cell_width: f32 = 400;
-const cell_height: f32 = 300;
+pub const cell_width: f32 = 400;
+pub const cell_height: f32 = 300;
 
 pub const Move = enum { left, right, up, down, straight };
 pub const Facing = enum { north, east, south, west };
@@ -150,12 +150,17 @@ pub fn transformFor(node: RoomNode, move: Move) Transform {
 
 pub fn sharesCell(a: Room, b: Room) bool {
     var a_buf: [2]Cell = undefined;
-    var b_buf: [2]Cell = undefined;
 
     for (cells(a, &a_buf)) |a_cell| {
-        for (cells(b, &b_buf)) |b_cell| {
-            if (std.meta.eql(a_cell, b_cell)) return true;
-        }
+        if (contains(b, a_cell)) return true;
+    }
+    return false;
+}
+
+pub fn contains(room: Room, cell: Cell) bool {
+    var buf: [2]Cell = undefined;
+    for (cells(room, &buf)) |room_cell| {
+        if (std.meta.eql(cell, room_cell)) return true;
     }
     return false;
 }
@@ -171,4 +176,12 @@ fn cells(room: Room, buf: *[2]Cell) []Cell {
     }
     buf[1] = other;
     return buf[0..2];
+}
+
+pub fn cellAt(position: zalg.Vec3) Cell {
+    return Cell{
+        .x = @intFromFloat(@floor((position.x() + (cell_width / 2)) / cell_width)),
+        .y = @intFromFloat(@floor(position.y() / cell_height)),
+        .z = @intFromFloat(@floor((position.z() + (cell_width / 2)) / cell_width)),
+    };
 }

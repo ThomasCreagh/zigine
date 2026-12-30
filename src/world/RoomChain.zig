@@ -73,10 +73,42 @@ pub fn init(
 }
 
 pub fn update(self: *RoomChain, camera_position: zalg.Vec3) void {
-    // TODO (part C): move current_n and current when the camera enters room n+1 or n-1
-    _ = camera_position;
+    const old_n = self.current_n;
+    const camera_cell = rooms.cellAt(camera_position);
+    const next_room = Room{
+        .n = self.current_n + 1,
+        .node = rooms.next(
+            self.current,
+            rooms.moveFor(self.seed, self.current_n),
+        ),
+        .move = rooms.moveFor(self.seed, self.current_n + 1),
+    };
+    const prev_room = Room{
+        .n = self.current_n - 1,
+        .node = rooms.prev(
+            self.current,
+            rooms.moveFor(self.seed, self.current_n - 1),
+        ),
+        .move = rooms.moveFor(self.seed, self.current_n - 1),
+    };
+    if (rooms.contains(next_room, camera_cell)) {
+        self.current = next_room.node;
+        self.current_n = next_room.n;
+    } else if (rooms.contains(prev_room, camera_cell)) {
+        self.current = prev_room.node;
+        self.current_n = prev_room.n;
+    }
 
     self.updateVisible();
+    // DEBUG
+    if (self.current_n != old_n) {
+        for (self.visible.items) |room| {
+            std.debug.print("{d}: {t} at ({d},{d},{d})\n", .{
+                room.n, room.move, room.node.entry.x, room.node.entry.y, room.node.entry.z,
+            });
+        }
+        std.debug.print("--\n", .{});
+    }
 }
 
 const WalkDir = enum { forward, backward };
@@ -84,16 +116,12 @@ const Walker = struct {
     dir: WalkDir,
     n: i64,
     node: RoomNode,
-    dirs: [4]bool = @splat(false),
-    dir_count: usize = 1,
     stop_after: bool = false,
     done: bool = false,
     count: usize = 0,
 
     fn init(dir: WalkDir, n: i64, node: RoomNode) Walker {
-        var walker: Walker = .{ .dir = dir, .n = n, .node = node };
-        walker.dirs[@backingInt(node.facing)] = true;
-        return walker;
+        return .{ .dir = dir, .n = n, .node = node };
     }
 
     fn step(self: *Walker, chain: *RoomChain) void {
@@ -121,17 +149,7 @@ const Walker = struct {
             self.done = true;
             return;
         }
-        if (rooms.meshFor(move) == .stairs) self.stop_after = true;
-
-        const d = @backingInt(self.node.facing);
-        if (self.dirs[d] == false) {
-            self.dirs[d] = true;
-            self.dir_count += 1;
-        }
-        if (self.dir_count > 2) {
-            self.done = true;
-            return;
-        }
+        if (rooms.meshFor(move) == .turn and this.n != chain.current_n) self.stop_after = true;
 
         if (self.dir == .forward) self.node = rooms.next(self.node, move);
         if (self.dir == .forward) self.n += 1 else self.n -= 1;
@@ -169,7 +187,6 @@ pub fn deinit(self: *RoomChain, allocator: Allocator) void {
     self.visible.deinit(allocator);
 }
 
-// moves the shared mesh to this room, it is drawn straight after
 fn placeMesh(self: *const RoomChain, room: Room) *StaticModel {
     const model = self.meshes.get(rooms.meshFor(room.move));
     model.transform = rooms.transformFor(room.node, room.move);
