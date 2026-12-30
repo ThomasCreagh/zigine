@@ -1,30 +1,30 @@
 # room_straight: generated room, 8 triangles
-# entering moving north (-z), cell centred on the origin, floor at y = 0, 200 wide corridor
+# entering moving north (-z), cell centred on the origin, floor at y = 0, 350 wide corridor
 mtllib rooms.mtl
-v -100 0 200
-v 100 0 200
-v 100 0 -200
-v -100 0 -200
-v -100 300 -200
-v 100 300 -200
-v 100 300 200
-v -100 300 200
-v -100 0 200
-v -100 0 -200
-v -100 300 -200
-v -100 300 200
-v 100 300 200
-v 100 300 -200
-v 100 0 -200
-v 100 0 200
-vt -1 2
-vt 1 2
-vt 1 -2
-vt -1 -2
-vt -1 -2
-vt 1 -2
-vt 1 2
-vt -1 2
+v -175 0 200
+v 175 0 200
+v 175 0 -200
+v -175 0 -200
+v -175 300 -200
+v 175 300 -200
+v 175 300 200
+v -175 300 200
+v -175 0 200
+v -175 0 -200
+v -175 300 -200
+v -175 300 200
+v 175 300 200
+v 175 300 -200
+v 175 0 -200
+v 175 0 200
+vt -1.75 2
+vt 1.75 2
+vt 1.75 -2
+vt -1.75 -2
+vt -1.75 -2
+vt 1.75 -2
+vt 1.75 2
+vt -1.75 2
 vt 2 0
 vt -2 0
 vt -2 3
