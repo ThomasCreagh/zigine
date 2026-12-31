@@ -8,6 +8,7 @@ pub const shadow_map_unit = 1;
 pub const g_position_unit = 2;
 pub const g_normal_unit = 3;
 pub const g_albedo_unit = 4;
+pub const ssao_unit = 5;
 
 pub const Lighting = struct {
     light: *const Light,

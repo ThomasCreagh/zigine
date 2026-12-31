@@ -15,6 +15,8 @@ composite: Shader,
 bloom_bright: Shader,
 blur: Shader,
 final: Shader,
+ssao: Shader,
+ssao_blur: Shader,
 
 pub fn init(
     io: Io,
@@ -100,6 +102,22 @@ pub fn init(
     );
     errdefer final.deinit();
 
+    var ssao = try Shader.init(
+        io,
+        allocator,
+        "assets/shaders/fullscreen.vert",
+        "assets/shaders/ssao.frag",
+    );
+    errdefer ssao.deinit();
+
+    var ssao_blur = try Shader.init(
+        io,
+        allocator,
+        "assets/shaders/fullscreen.vert",
+        "assets/shaders/ssao_blur.frag",
+    );
+    errdefer ssao_blur.deinit();
+
     return .{
         .axis = axis,
         .skybox = skybox,
@@ -111,6 +129,8 @@ pub fn init(
         .bloom_bright = bloom_bright,
         .blur = blur,
         .final = final,
+        .ssao = ssao,
+        .ssao_blur = ssao_blur,
     };
 }
 
@@ -125,4 +145,6 @@ pub fn deinit(self: *ShaderManager) void {
     self.bloom_bright.deinit();
     self.blur.deinit();
     self.final.deinit();
+    self.ssao.deinit();
+    self.ssao_blur.deinit();
 }

@@ -17,6 +17,7 @@ const StaticModel = @import("../graphics/objects/StaticModel.zig");
 const FrameBuffer = @import("../graphics/opengl/FrameBuffer.zig");
 const GBuffer = @import("../graphics/opengl/GBuffer.zig");
 const RenderTarget = @import("../graphics/opengl/RenderTarget.zig");
+const Ssao = @import("../graphics/Ssao.zig");
 const FullscreenTriangle = @import("../graphics/objects/FullscreenTriangle.zig");
 const RenderContext = @import("../graphics/RenderContext.zig");
 const SceneObjects = @import("../graphics/SceneObject.zig");
@@ -38,7 +39,6 @@ const vtable: Scene.VTable = .{
     .deinit = deinit,
 };
 
-// the shadow casting light, moved to the current room's light every frame
 const light_position = zalg.Vec3.new(0, 280, 0);
 const light_intensity = zalg.Vec3.new(2e5, 2e5, 2e5);
 
@@ -48,7 +48,7 @@ const bloom_threshold: f32 = 1.25;
 const bloom_strength: f32 = 0.25;
 const blur_passes = 5;
 
-// the post passes only ever read two textures at once
+// only read two textures at once
 const post_colour_unit = 0;
 const post_bloom_unit = 1;
 
@@ -60,9 +60,10 @@ const PostUniforms = struct {
     final_colour: gl.GLint,
     final_bloom: gl.GLint,
     final_strength: gl.GLint,
+    bloom_enabled: gl.GLint,
 };
 
-// uniform locations in composite.frag
+// composite.frag
 const CompositeUniforms = struct {
     g_position: gl.GLint,
     g_normal: gl.GLint,
@@ -76,9 +77,10 @@ const CompositeUniforms = struct {
     room_light_positions: gl.GLint,
     room_light_intensities: gl.GLint,
     shadow_room: gl.GLint,
+    ssao: gl.GLint,
+    ssao_enabled: gl.GLint,
 };
 
-// what the composite pass shows, G cycles through them
 const DebugView = enum(i32) { final, position, normal, albedo };
 
 camera: Camera,
@@ -92,9 +94,11 @@ light: Light = undefined,
 shadow_map: FrameBuffer = undefined,
 gbuffer: GBuffer = undefined,
 fullscreen: FullscreenTriangle = undefined,
+ssao: Ssao = undefined,
+ssao_enabled: bool = true,
 hdr: RenderTarget = undefined,
-// half size, blurred back and forth between the two
 bloom: [2]RenderTarget = undefined,
+bloom_enabled: bool = true,
 post_uniforms: PostUniforms = undefined,
 composite_uniforms: CompositeUniforms = undefined,
 debug_view: DebugView = .final,
@@ -122,7 +126,6 @@ pub fn init(
 
     try self.camera.init();
 
-    // at room 0's south opening, eye height, looking north into it
     self.camera.transform.position = zalg.Vec3.new(0, 160, 300);
     self.camera.transform.rotation = zalg.Vec3.new(0, 0, 0);
     self.camera.near_plane = 1;
@@ -157,6 +160,9 @@ pub fn init(
     self.fullscreen = FullscreenTriangle.init();
     errdefer self.fullscreen.deinit();
 
+    self.ssao = try Ssao.init(size[0], size[1], &self.shaders.ssao, &self.shaders.ssao_blur);
+    errdefer self.ssao.deinit();
+
     self.hdr = try RenderTarget.init(size[0], size[1]);
     errdefer self.hdr.deinit();
 
@@ -177,6 +183,7 @@ pub fn init(
         .final_colour = gl.glGetUniformLocation(final_id, "colour"),
         .final_bloom = gl.glGetUniformLocation(final_id, "bloom"),
         .final_strength = gl.glGetUniformLocation(final_id, "bloomStrength"),
+        .bloom_enabled = gl.glGetUniformLocation(final_id, "bloomEnabled"),
     };
 
     const composite_id = self.shaders.composite.id;
@@ -193,6 +200,8 @@ pub fn init(
         .room_light_positions = gl.glGetUniformLocation(composite_id, "roomLightPositions"),
         .room_light_intensities = gl.glGetUniformLocation(composite_id, "roomLightIntensities"),
         .shadow_room = gl.glGetUniformLocation(composite_id, "shadowRoom"),
+        .ssao = gl.glGetUniformLocation(composite_id, "ssao"),
+        .ssao_enabled = gl.glGetUniformLocation(composite_id, "ssaoEnabled"),
     };
 
     self.room_chain = try RoomChain.init(
@@ -240,19 +249,21 @@ pub fn render(ptr: *anyopaque) void {
     }
     self.gbuffer.endGeometryPass();
 
+    self.ssao.resize(size[0], size[1]);
+    self.ssao.render(&self.gbuffer, &self.fullscreen, ctx.view, ctx.projection);
+
     // composite pass, lit but not tone mapped
     self.hdr.resize(size[0], size[1]);
     self.hdr.bind();
     self.renderComposite(ctx);
 
-    self.renderBloom(bloomSize(size));
+    if (self.bloom_enabled) self.renderBloom(bloomSize(size));
 
     gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0);
     gl.glViewport(0, 0, size[0], size[1]);
     self.renderFinal();
 }
 
-// bright pass into bloom[0], then each blur pass goes 0 → 1 → 0, ending in bloom[0]
 fn renderBloom(self: *FinalProject, size: [2]gl.GLsizei) void {
     gl.glDisable(gl.GL_DEPTH_TEST);
     defer gl.glEnable(gl.GL_DEPTH_TEST);
@@ -291,6 +302,7 @@ fn renderFinal(self: *FinalProject) void {
     gl.glUniform1i(uniforms.final_colour, post_colour_unit);
     gl.glUniform1i(uniforms.final_bloom, post_bloom_unit);
     gl.glUniform1f(uniforms.final_strength, bloom_strength);
+    gl.glUniform1i(uniforms.bloom_enabled, @intFromBool(self.bloom_enabled));
     self.fullscreen.draw();
 }
 
@@ -311,6 +323,9 @@ fn renderComposite(self: *FinalProject, ctx: RenderContext) void {
         RenderContext.g_albedo_unit,
     );
     self.shadow_map.depth.bind(RenderContext.shadow_map_unit);
+    self.ssao.texture().bind(RenderContext.ssao_unit);
+    gl.glUniform1i(uniforms.ssao, RenderContext.ssao_unit);
+    gl.glUniform1i(uniforms.ssao_enabled, @intFromBool(self.ssao_enabled));
 
     gl.glUniform1i(uniforms.g_position, RenderContext.g_position_unit);
     gl.glUniform1i(uniforms.g_normal, RenderContext.g_normal_unit);
@@ -392,6 +407,7 @@ pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
     self.shadow_map.deinit();
     self.gbuffer.deinit();
     self.fullscreen.deinit();
+    self.ssao.deinit();
     self.hdr.deinit();
     for (&self.bloom) |*target| target.deinit();
 
@@ -399,6 +415,12 @@ pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
 }
 
 fn updateDebugView(self: *FinalProject) void {
+    if (self.input.wasPressed(glfw.GLFW_KEY_O)) {
+        self.ssao_enabled = !self.ssao_enabled;
+    }
+    if (self.input.wasPressed(glfw.GLFW_KEY_B)) {
+        self.bloom_enabled = !self.bloom_enabled;
+    }
     if (self.input.wasPressed(glfw.GLFW_KEY_T)) {
         self.room_chain.debug_tint = !self.room_chain.debug_tint;
     }
@@ -436,7 +458,6 @@ fn addStaticModel(
     path: []const u8,
     transform: Transform,
 ) !*StaticModel {
-    // the meshes are on the GPU after init, so the CPU model can go
     var model = try obj_loader.load(io, allocator, path);
     defer model.deinit();
 

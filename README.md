@@ -23,6 +23,8 @@ Controls
 - Mouse: look around
 - G: cycle the G-buffer debug view (final, position, normal, albedo)
 - T: tint rooms drawn through a portal red, and the rooms they share a cell with blue
+- O: turn ambient occlusion on and off
+- B: turn bloom on and off
 - Esc: close the window
 
 ## Note

@@ -36,6 +36,10 @@ pub fn captureCursor(self: *Input, enable: bool) void {
             glfw.GLFW_CURSOR,
             glfw.GLFW_CURSOR_DISABLED,
         );
+        // straight from the mouse
+        if (glfw.glfwRawMouseMotionSupported() == glfw.GLFW_TRUE) {
+            glfw.glfwSetInputMode(self.window.window, glfw.GLFW_RAW_MOUSE_MOTION, glfw.GLFW_TRUE);
+        }
     } else {
         glfw.glfwSetInputMode(
             self.window.window,

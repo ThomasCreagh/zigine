@@ -4,10 +4,11 @@ in vec2 uv;
 
 out vec3 finalColour;
 
-uniform sampler2D gPosition, gNormal, gAlbedo, shadowMap;
+uniform sampler2D gPosition, gNormal, gAlbedo, shadowMap, ssao;
 uniform vec3 lightPosition, lightIntensity, background;
 uniform mat4 lightVP;
 uniform int debugView;
+uniform bool ssaoEnabled;
 
 uniform vec3 roomLightPositions[32];
 uniform vec3 roomLightIntensities[32];
@@ -67,7 +68,8 @@ void main()
         vec4 lightSpacePosition = lightVP * vec4(position.xyz + normal.xyz * 3.0, 1.0);
         bool receivesShadow = slot == shadowRoom && normal.y > 0.3;
         float shadow = receivesShadow ? calculateShadow(lightSpacePosition, cosine) : 1.0;
-        vec3 ambient = 0.03 * albedo.rgb;
+        float ao = ssaoEnabled ? texture(ssao, uv).r : 1.0;
+        vec3 ambient = 0.08 * albedo.rgb * ao;
         vec3 litColour = ambient + shadow * albedo.rgb * intensity * cosine / (r * r);
         finalColour = litColour; //HDR
     }
