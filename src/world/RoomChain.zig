@@ -3,7 +3,9 @@ const zalg = @import("zalgebra");
 
 const c = @import("../c.zig");
 const rooms = @import("rooms.zig");
+const props = @import("props.zig");
 const obj_loader = @import("../graphics/obj_loader.zig");
+const Mesh = @import("../graphics/objects/Mesh.zig");
 const StaticModel = @import("../graphics/objects/StaticModel.zig");
 const GBufferUniforms = @import("../graphics/GBufferUniforms.zig");
 const RenderContext = @import("../graphics/RenderContext.zig");
@@ -27,16 +29,13 @@ const RoomChain = @This();
 pub const max_visible = 32;
 
 const Meshes = std.EnumArray(rooms.RoomMesh, *StaticModel);
+const PropMeshes = std.EnumArray(props.PropKind, *StaticModel);
 
 pub const RoomLight = struct { position: zalg.Vec3, intensity: zalg.Vec3 };
-
-const ceiling_intensity = zalg.Vec3.new(2e5, 1.9e5, 1.6e5);
-const lamp_intensity = zalg.Vec3.new(6e4, 5e4, 3.5e4);
 
 // the opening into a room that shares a cell with another visible room
 // seen through its parent portal, 0 for none
 const Portal = struct { id: u8, parent: u8, node: RoomNode };
-
 
 seed: u64,
 // the room the player is in, and where it is
@@ -46,6 +45,11 @@ current: RoomNode = .{
     .facing = .north,
 },
 meshes: Meshes,
+// each room's walls get their own colour, set on this part before the room is drawn
+wall_meshes: std.EnumArray(rooms.RoomMesh, ?*Mesh),
+prop_meshes: PropMeshes,
+// one per visible room, in the same order
+room_props: [max_visible]props.PropList = @splat(.{}),
 visible: ArrayList(Room) = .empty,
 portals: ArrayList(Portal) = .empty,
 stencil_portals: StencilPortals,
@@ -65,18 +69,28 @@ pub fn init(
     seed: u64,
 ) !RoomChain {
     var meshes: Meshes = .initUndefined();
+    var wall_meshes: std.EnumArray(rooms.RoomMesh, ?*Mesh) = .initUndefined();
     var loaded: usize = 0;
     errdefer for (std.enums.values(rooms.RoomMesh)[0..loaded]) |mesh| {
         meshes.get(mesh).sceneObject().deinit(allocator);
     };
 
     for (std.enums.values(rooms.RoomMesh)) |mesh| {
-        // the meshes are on the GPU after init, so the CPU model can go
-        var model = try obj_loader.load(io, allocator, rooms.meshPath(mesh));
-        defer model.deinit();
-
-        meshes.set(mesh, try StaticModel.init(allocator, program, depth_program, textures, &model));
+        const model = try loadModel(io, allocator, rooms.meshPath(mesh), program, depth_program, textures);
+        meshes.set(mesh, model);
+        wall_meshes.set(mesh, model.meshNamed("wall"));
         loaded += 1;
+    }
+
+    var prop_meshes: PropMeshes = .initUndefined();
+    var props_loaded: usize = 0;
+    errdefer for (std.enums.values(props.PropKind)[0..props_loaded]) |kind| {
+        prop_meshes.get(kind).sceneObject().deinit(allocator);
+    };
+
+    for (std.enums.values(props.PropKind)) |kind| {
+        prop_meshes.set(kind, try loadModel(io, allocator, props.meshPath(kind), program, depth_program, textures));
+        props_loaded += 1;
     }
 
     // one corridor opening on the entry side of a cell, facing back out of it
@@ -90,6 +104,8 @@ pub fn init(
     var self: RoomChain = .{
         .seed = seed,
         .meshes = meshes,
+        .wall_meshes = wall_meshes,
+        .prop_meshes = prop_meshes,
         .stencil_portals = stencil_portals,
         .gbuffer_uniforms = GBufferUniforms.init(program),
     };
@@ -237,21 +253,25 @@ fn updateVisible(self: *RoomChain) void {
         if (!forward.done) forward.step(self);
         if (!backward.done) backward.step(self);
     }
+
+    for (self.visible.items, self.room_props[0..self.visible.items.len]) |room, *list| {
+        list.* = .{};
+        props.fill(self.seed, room, list);
+    }
     self.updateLights();
 }
 
+// a room's light comes from its light giving prop, a room without one is dark
 fn updateLights(self: *RoomChain) void {
-    for (self.visible.items, 0..) |room, i| {
-        const kind = rooms.lightFor(self.seed, room.n);
-        self.light_positions[i] = rooms.lightPosition(room, kind);
-        self.light_intensities[i] = switch (kind) {
-            .none => zalg.Vec3.zero(),
-            .ceiling => ceiling_intensity,
-            .lamp => lamp_intensity,
-        };
-    }
-    for (self.visible.items.len..max_visible) |i| {
-        self.light_intensities[i] = zalg.Vec3.zero();
+    @memset(&self.light_intensities, zalg.Vec3.zero());
+
+    for (self.visible.items, self.room_props[0..self.visible.items.len], 0..) |room, list, i| {
+        for (list.slice()) |prop| {
+            const light = props.bulb(prop.kind) orelse continue;
+            self.light_positions[i] = props.bulbPosition(room, prop, light);
+            self.light_intensities[i] = light.intensity;
+            break;
+        }
     }
 }
 
@@ -299,9 +319,14 @@ pub fn renderShadow(self: *const RoomChain, ctx: RenderContext) void {
     defer gl.glEnable(gl.GL_CULL_FACE);
 
     // portal rooms share space with the main view, so they would shadow it
-    for (self.visible.items) |room| {
+    for (self.visible.items, self.room_props[0..self.visible.items.len]) |room, list| {
         if (room.portal_id != 0) continue;
         self.placeMesh(room).sceneObject().renderShadow(ctx);
+        for (list.slice()) |prop| {
+            // a lamp would block its own light
+            if (props.bulb(prop.kind) != null) continue;
+            self.placeProp(room, prop).sceneObject().renderShadow(ctx);
+        }
     }
 }
 
@@ -310,7 +335,14 @@ fn drawRoom(self: *const RoomChain, room: Room, slot: usize, ctx: RenderContext)
     if (self.debug_tint) self.gbuffer_uniforms.setTint(debugTint(room));
     defer if (self.debug_tint) self.gbuffer_uniforms.setTint(null);
 
+    if (self.wall_meshes.get(rooms.meshFor(room.move))) |wall| {
+        wall.material.diffuse_colour = rooms.wallColour(self.seed, room.n);
+    }
     self.placeMesh(room).sceneObject().render(ctx);
+
+    for (self.room_props[slot].slice()) |prop| {
+        self.placeProp(room, prop).sceneObject().render(ctx);
+    }
 }
 
 fn debugTint(room: Room) ?zalg.Vec3 {
@@ -323,6 +355,9 @@ pub fn deinit(self: *RoomChain, allocator: Allocator) void {
     for (std.enums.values(rooms.RoomMesh)) |mesh| {
         self.meshes.get(mesh).sceneObject().deinit(allocator);
     }
+    for (std.enums.values(props.PropKind)) |kind| {
+        self.prop_meshes.get(kind).sceneObject().deinit(allocator);
+    }
     self.stencil_portals.deinit(allocator);
     self.visible.deinit(allocator);
     self.portals.deinit(allocator);
@@ -332,4 +367,24 @@ fn placeMesh(self: *const RoomChain, room: Room) *StaticModel {
     const model = self.meshes.get(rooms.meshFor(room.move));
     model.transform = rooms.transformFor(room.node, room.move);
     return model;
+}
+
+fn placeProp(self: *const RoomChain, room: Room, prop: props.Prop) *StaticModel {
+    const model = self.prop_meshes.get(prop.kind);
+    model.transform = props.worldTransform(room, prop);
+    return model;
+}
+
+// the meshes are on the GPU after init, so the CPU model can go
+fn loadModel(
+    io: Io,
+    allocator: Allocator,
+    path: []const u8,
+    program: *Shader,
+    depth_program: *Shader,
+    textures: *TextureManager,
+) !*StaticModel {
+    var model = try obj_loader.load(io, allocator, path);
+    defer model.deinit();
+    return StaticModel.init(allocator, program, depth_program, textures, &model);
 }

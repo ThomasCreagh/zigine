@@ -24,6 +24,8 @@ const vtable: SceneObject.VTable = .{
 transform: Transform = .{},
 enable: bool = true,
 meshes: ArrayList(*Mesh) = .empty,
+// the material name each mesh came from, in the same order
+names: ArrayList([]u8) = .empty,
 
 pub fn init(
     allocator: Allocator,
@@ -51,9 +53,15 @@ pub fn init(
         mesh.material = .{
             .diffuse_colour = part.diffuse_colour,
             .diffuse_texture = try loadTexture(textures, part),
+            .kind = .fromName(part.name),
         };
 
+        const name = try allocator.dupe(u8, part.name);
+        errdefer allocator.free(name);
+
         try self.meshes.append(allocator, mesh);
+        errdefer _ = self.meshes.pop();
+        try self.names.append(allocator, name);
     }
 
     return self;
@@ -79,6 +87,13 @@ pub fn renderShadow(ptr: *anyopaque, ctx: RenderContext) void {
         mesh.transform = self.transform;
         mesh.sceneObject().renderShadow(ctx);
     }
+}
+
+pub fn meshNamed(self: *const StaticModel, name: []const u8) ?*Mesh {
+    for (self.meshes.items, self.names.items) |mesh, mesh_name| {
+        if (std.mem.eql(u8, mesh_name, name)) return mesh;
+    }
+    return null;
 }
 
 pub fn getTransform(ptr: *anyopaque) *Transform {
@@ -113,4 +128,6 @@ fn deinitMeshes(self: *StaticModel, allocator: Allocator) void {
         mesh.sceneObject().deinit(allocator);
     }
     self.meshes.deinit(allocator);
+    for (self.names.items) |name| allocator.free(name);
+    self.names.deinit(allocator);
 }

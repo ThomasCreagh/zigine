@@ -137,8 +137,8 @@ fn triangleCount(model: obj_loader.Model) usize {
 
 test "load rooms" {
     const rooms = [_]struct { path: []const u8, parts: usize, triangles: usize }{
-        .{ .path = "models/rooms/room_straight.obj", .parts = 3, .triangles = 32 },
-        .{ .path = "models/rooms/room_turn.obj", .parts = 3, .triangles = 40 },
+        .{ .path = "models/rooms/room_straight.obj", .parts = 4, .triangles = 40 },
+        .{ .path = "models/rooms/room_turn.obj", .parts = 4, .triangles = 48 },
         .{ .path = "models/rooms/room_stairs.obj", .parts = 3, .triangles = 72 },
     };
 
@@ -148,5 +148,24 @@ test "load rooms" {
 
         try testing.expectEqual(room.parts, model.parts.len);
         try testing.expectEqual(room.triangles, triangleCount(model));
+    }
+}
+
+test "load props" {
+    const names = [_][]const u8{
+        "pot",         "glass_sphere", "table_lamp",    "crate",
+        "tall_vase",   "floor_lamp",   "mirror_head",   "picture",
+        "mirror_full", "shelf",        "ceiling_light",
+    };
+
+    for (names) |name| {
+        var path_buffer: [64]u8 = undefined;
+        const path = try std.fmt.bufPrint(&path_buffer, "models/props/{s}.obj", .{name});
+
+        var model = try obj_loader.load(testing.io, testing.allocator, path);
+        defer model.deinit();
+
+        try testing.expect(model.parts.len > 0);
+        try testing.expect(triangleCount(model) <= 100);
     }
 }

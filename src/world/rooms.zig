@@ -13,11 +13,24 @@ const weights = [_]u64{ 2, 2, 1, 1, 1 };
 const light_weights = [_]u64{ 1, 3, 2 };
 // a different seed, so lights don't follow the moves
 const light_salt: u64 = 0x9e3779b97f4a7c15;
+const wall_salt: u64 = 0xc2b2ae3d27d4eb4f;
+
+const wall_palette = [_]zalg.Vec3{
+    zalg.Vec3.new(0.82, 0.78, 0.68),
+    zalg.Vec3.new(0.60, 0.72, 0.60),
+    zalg.Vec3.new(0.85, 0.66, 0.50),
+    zalg.Vec3.new(0.55, 0.65, 0.80),
+    zalg.Vec3.new(0.82, 0.60, 0.62),
+    zalg.Vec3.new(0.72, 0.62, 0.80),
+    zalg.Vec3.new(0.85, 0.78, 0.48),
+    zalg.Vec3.new(0.50, 0.72, 0.72),
+};
 
 pub const cell_width: f32 = 400;
 pub const cell_height: f32 = 300;
 // must match the generated room models
 pub const corridor_width: f32 = 350;
+pub const floor_height: f32 = 1;
 
 pub const Move = enum { left, right, up, down, straight };
 pub const LightKind = enum { none, ceiling, lamp };
@@ -207,23 +220,6 @@ pub fn cellAt(position: zalg.Vec3) Cell {
     };
 }
 
-pub fn lightFor(seed: u64, n: i64) LightKind {
-    const index = pickWeighted(&light_weights, hash(seed ^ light_salt, asBytes(&n)));
-    return @fromBackingInt(@intCast(index));
-}
-
-// stairs have no flat floor for a lamp, so theirs hangs from the ceiling too
-pub fn lightPosition(room: Room, kind: LightKind) zalg.Vec3 {
-    const stairs = meshFor(room.move) == .stairs;
-    const height: f32 = if (stairs) 2 * cell_height else cell_height;
-    const local = if (kind == .lamp and !stairs)
-        zalg.Vec4.new(corridor_width / 2 - 40, 120, 0, 1)
-    else
-        zalg.Vec4.new(0, height - 20, 0, 1);
-    const world = transformFor(room.node, room.move).matrix().mulByVec4(local);
-    return zalg.Vec3.new(world.x(), world.y(), world.z());
-}
-
 fn pickWeighted(table: []const u64, value: u64) usize {
     var total: u64 = 0;
     for (table) |x| total += x;
@@ -235,4 +231,8 @@ fn pickWeighted(table: []const u64, value: u64) usize {
         p += x;
     }
     unreachable;
+}
+
+pub fn wallColour(seed: u64, n: i64) zalg.Vec3 {
+    return wall_palette[hash(seed ^ wall_salt, asBytes(&n)) % wall_palette.len];
 }

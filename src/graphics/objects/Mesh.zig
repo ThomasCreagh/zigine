@@ -58,6 +58,7 @@ shadow_map_id: gl.GLint = 0,
 diffuse_colour_id: gl.GLint = 0,
 diffuse_texture_id: gl.GLint = 0,
 has_diffuse_texture_id: gl.GLint = 0,
+material_kind_id: gl.GLint = 0,
 has_light_id: gl.GLint = 0,
 has_shadow_id: gl.GLint = 0,
 joint_matrices_id: gl.GLint = 0,
@@ -133,6 +134,7 @@ pub fn init(
     const diffuse_colour_id = gl.glGetUniformLocation(program.id, "diffuseColour");
     const diffuse_texture_id = gl.glGetUniformLocation(program.id, "diffuseTexture");
     const has_diffuse_texture_id = gl.glGetUniformLocation(program.id, "hasDiffuseTexture");
+    const material_kind_id = gl.glGetUniformLocation(program.id, "materialKind");
     const has_light_id = gl.glGetUniformLocation(program.id, "hasLight");
     const has_shadow_id = gl.glGetUniformLocation(program.id, "hasShadow");
     const joint_matrices_id = gl.glGetUniformLocation(program.id, "jointMatrices");
@@ -162,6 +164,7 @@ pub fn init(
         .diffuse_colour_id = diffuse_colour_id,
         .diffuse_texture_id = diffuse_texture_id,
         .has_diffuse_texture_id = has_diffuse_texture_id,
+        .material_kind_id = material_kind_id,
         .has_light_id = has_light_id,
         .has_shadow_id = has_shadow_id,
         .joint_matrices_id = joint_matrices_id,
@@ -206,6 +209,7 @@ pub fn render(ptr: *anyopaque, ctx: RenderContext) void {
     self.uploadSkin(self.joint_matrices_id, self.has_skin_id);
 
     gl.glUniform3fv(self.diffuse_colour_id, 1, @ptrCast(&self.material.diffuse_colour.data));
+    gl.glUniform1i(self.material_kind_id, @intFromEnum(self.material.kind));
     gl.glUniform1i(self.diffuse_texture_id, RenderContext.diffuse_unit);
     gl.glUniform1i(
         self.has_diffuse_texture_id,
