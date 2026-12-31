@@ -4,9 +4,10 @@ const zalg = @import("zalgebra");
 const c = @import("../c.zig");
 const rooms = @import("rooms.zig");
 const obj_loader = @import("../graphics/obj_loader.zig");
-const Mesh = @import("../graphics/objects/Mesh.zig");
 const StaticModel = @import("../graphics/objects/StaticModel.zig");
+const GBufferUniforms = @import("../graphics/GBufferUniforms.zig");
 const RenderContext = @import("../graphics/RenderContext.zig");
+const StencilPortals = @import("../graphics/StencilPortals.zig");
 const Shader = @import("../graphics/opengl/Shader.zig");
 const TextureManager = @import("../graphics/TextureManager.zig");
 
@@ -36,22 +37,6 @@ const lamp_intensity = zalg.Vec3.new(6e4, 5e4, 3.5e4);
 // seen through its parent portal, 0 for none
 const Portal = struct { id: u8, parent: u8, node: RoomNode };
 
-// one corridor opening on the entry side of a cell, facing back out of it
-const portal_x = rooms.corridor_width / 2;
-const portal_z = rooms.cell_width / 2;
-const portal_positions = [_]f32{
-    -portal_x, 0,                 portal_z,
-    portal_x,  0,                 portal_z,
-    portal_x,  rooms.cell_height, portal_z,
-    -portal_x, rooms.cell_height, portal_z,
-};
-const portal_normals = [_]f32{
-    0, 0, 1,
-    0, 0, 1,
-    0, 0, 1,
-    0, 0, 1,
-};
-const portal_indices = [_]u32{ 0, 1, 2, 0, 2, 3 };
 
 seed: u64,
 // the room the player is in, and where it is
@@ -60,18 +45,14 @@ current: RoomNode = .{
     .entry = .{ .x = 0, .y = 0, .z = 0 },
     .facing = .north,
 },
-// each mesh is loaded once and drawn at every room that uses it
 meshes: Meshes,
 visible: ArrayList(Room) = .empty,
 portals: ArrayList(Portal) = .empty,
-portal_quad: *Mesh,
-// one per visible room, in the same order, a zero intensity for no light
+stencil_portals: StencilPortals,
+// one per visible room
 light_positions: [max_visible]zalg.Vec3 = @splat(zalg.Vec3.zero()),
 light_intensities: [max_visible]zalg.Vec3 = @splat(zalg.Vec3.zero()),
-program: *Shader,
-room_slot_id: gl.GLint,
-has_debug_tint_id: gl.GLint,
-debug_tint_id: gl.GLint,
+gbuffer_uniforms: GBufferUniforms,
 // tints portal rooms red and excluded rooms blue
 debug_tint: bool = false,
 
@@ -98,21 +79,19 @@ pub fn init(
         loaded += 1;
     }
 
-    const portal_quad = try Mesh.init(allocator, program, depth_program, .{
-        .positions = &portal_positions,
-        .normals = &portal_normals,
-        .indices = &portal_indices,
+    // one corridor opening on the entry side of a cell, facing back out of it
+    var stencil_portals = try StencilPortals.init(allocator, program, depth_program, .{
+        .width = rooms.corridor_width,
+        .height = rooms.cell_height,
+        .distance = rooms.cell_width / 2,
     });
-    errdefer portal_quad.sceneObject().deinit(allocator);
+    errdefer stencil_portals.deinit(allocator);
 
     var self: RoomChain = .{
         .seed = seed,
         .meshes = meshes,
-        .portal_quad = portal_quad,
-        .program = program,
-        .room_slot_id = gl.glGetUniformLocation(program.id, "roomSlot"),
-        .has_debug_tint_id = gl.glGetUniformLocation(program.id, "hasDebugTint"),
-        .debug_tint_id = gl.glGetUniformLocation(program.id, "debugTint"),
+        .stencil_portals = stencil_portals,
+        .gbuffer_uniforms = GBufferUniforms.init(program),
     };
     errdefer self.visible.deinit(allocator);
     errdefer self.portals.deinit(allocator);
@@ -209,8 +188,6 @@ const Walker = struct {
         if (self.dir == .forward) self.n += 1 else self.n -= 1;
     }
 
-    // a third direction between rooms means the chain has bent back out of sight.
-    // the link into the current room is behind you when looking forward
     fn bendsOutOfSight(self: *Walker, chain: *RoomChain, this: Room, came_from: RoomNode) bool {
         if (self.dir == .forward and this.n == chain.current_n) return false;
 
@@ -223,8 +200,6 @@ const Walker = struct {
         return self.dir_count > 2;
     }
 
-    // a room in an already claimed cell gets its own portal,
-    // nested in the walker's current one, unless that cell is already split
     fn claimCells(self: *Walker, chain: *RoomChain, this: *Room, came_from: RoomNode) bool {
         var conflict = false;
         for (chain.visible.items) |other| {
@@ -280,20 +255,18 @@ fn updateLights(self: *RoomChain) void {
     }
 }
 
-// the current room is always the first one the forward walker adds
 pub fn currentLight(self: *const RoomChain) ?RoomLight {
     const intensity = self.light_intensities[0];
     if (intensity.eql(zalg.Vec3.zero())) return null;
     return .{ .position = self.light_positions[0], .intensity = intensity };
 }
 
-// two-sided, so a wrong room seen through a loop shows a wall, not a hole
 pub fn render(self: *const RoomChain, ctx: RenderContext) void {
     gl.glDisable(gl.GL_CULL_FACE);
     defer gl.glEnable(gl.GL_CULL_FACE);
 
     // anything drawn after the rooms is lit as part of the current room
-    defer self.setRoomSlot(0);
+    defer self.gbuffer_uniforms.setLightSlot(0);
 
     for (self.visible.items, 0..) |room, slot| {
         if (room.portal_id == 0 and room.exclude_id == 0) self.drawRoom(room, slot, ctx);
@@ -301,14 +274,14 @@ pub fn render(self: *const RoomChain, ctx: RenderContext) void {
 
     if (self.portals.items.len == 0) return;
 
-    gl.glEnable(gl.GL_STENCIL_TEST);
-    defer gl.glDisable(gl.GL_STENCIL_TEST);
+    StencilPortals.begin();
+    defer StencilPortals.end();
 
     // in id order, so a nested portal is depth tested against its parent's rooms
     for (self.portals.items) |portal| {
-        self.markPortal(portal, ctx);
+        self.stencil_portals.mark(portal.id, portal.parent, rooms.transformFor(portal.node, .straight), ctx);
 
-        gl.glStencilFunc(gl.GL_EQUAL, portal.id, 0xFF);
+        StencilPortals.drawInside(portal.id);
         for (self.visible.items, 0..) |room, slot| {
             if (room.portal_id == portal.id) self.drawRoom(room, slot, ctx);
         }
@@ -316,33 +289,9 @@ pub fn render(self: *const RoomChain, ctx: RenderContext) void {
 
     for (self.visible.items, 0..) |room, slot| {
         if (room.exclude_id == 0) continue;
-        gl.glStencilFunc(gl.GL_NOTEQUAL, room.exclude_id, 0xFF);
+        StencilPortals.drawOutside(room.exclude_id);
         self.drawRoom(room, slot, ctx);
     }
-}
-
-// writes the portal's id into the stencil where its opening is visible inside its parent,
-// one-sided so it only counts when seen from the room leading into it
-fn markPortal(self: *const RoomChain, portal: Portal, ctx: RenderContext) void {
-    gl.glEnable(gl.GL_CULL_FACE);
-    defer gl.glDisable(gl.GL_CULL_FACE);
-    gl.glColorMask(gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE, gl.GL_FALSE);
-    defer gl.glColorMask(gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE);
-    gl.glDepthMask(gl.GL_FALSE);
-    defer gl.glDepthMask(gl.GL_TRUE);
-
-    self.portal_quad.transform = rooms.transformFor(portal.node, .straight);
-    defer gl.glStencilOp(gl.GL_KEEP, gl.GL_KEEP, gl.GL_KEEP);
-
-    // replace can only write the value it tests against, so invert the parent's
-    // pixels first, which lifts them above every id, then replace those with the id
-    gl.glStencilFunc(gl.GL_EQUAL, portal.parent, 0xFF);
-    gl.glStencilOp(gl.GL_KEEP, gl.GL_KEEP, gl.GL_INVERT);
-    self.portal_quad.sceneObject().render(ctx);
-
-    gl.glStencilFunc(gl.GL_LEQUAL, portal.id, 0xFF);
-    gl.glStencilOp(gl.GL_KEEP, gl.GL_KEEP, gl.GL_REPLACE);
-    self.portal_quad.sceneObject().render(ctx);
 }
 
 pub fn renderShadow(self: *const RoomChain, ctx: RenderContext) void {
@@ -357,41 +306,24 @@ pub fn renderShadow(self: *const RoomChain, ctx: RenderContext) void {
 }
 
 fn drawRoom(self: *const RoomChain, room: Room, slot: usize, ctx: RenderContext) void {
-    self.setRoomSlot(slot);
-    if (self.debug_tint) self.setTint(room);
-    defer if (self.debug_tint) self.clearTint();
+    self.gbuffer_uniforms.setLightSlot(slot);
+    if (self.debug_tint) self.gbuffer_uniforms.setTint(debugTint(room));
+    defer if (self.debug_tint) self.gbuffer_uniforms.setTint(null);
 
     self.placeMesh(room).sceneObject().render(ctx);
 }
 
-fn setRoomSlot(self: *const RoomChain, slot: usize) void {
-    self.program.bind();
-    gl.glUniform1i(self.room_slot_id, @intCast(slot));
-}
-
-fn setTint(self: *const RoomChain, room: Room) void {
-    self.program.bind();
-    if (room.portal_id != 0) {
-        gl.glUniform1i(self.has_debug_tint_id, 1);
-        gl.glUniform3f(self.debug_tint_id, 1, 0, 0);
-    } else if (room.exclude_id != 0) {
-        gl.glUniform1i(self.has_debug_tint_id, 1);
-        gl.glUniform3f(self.debug_tint_id, 0, 0, 1);
-    } else {
-        gl.glUniform1i(self.has_debug_tint_id, 0);
-    }
-}
-
-fn clearTint(self: *const RoomChain) void {
-    self.program.bind();
-    gl.glUniform1i(self.has_debug_tint_id, 0);
+fn debugTint(room: Room) ?zalg.Vec3 {
+    if (room.portal_id != 0) return zalg.Vec3.new(1, 0, 0);
+    if (room.exclude_id != 0) return zalg.Vec3.new(0, 0, 1);
+    return null;
 }
 
 pub fn deinit(self: *RoomChain, allocator: Allocator) void {
     for (std.enums.values(rooms.RoomMesh)) |mesh| {
         self.meshes.get(mesh).sceneObject().deinit(allocator);
     }
-    self.portal_quad.sceneObject().deinit(allocator);
+    self.stencil_portals.deinit(allocator);
     self.visible.deinit(allocator);
     self.portals.deinit(allocator);
 }

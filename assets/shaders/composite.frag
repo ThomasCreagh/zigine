@@ -5,14 +5,14 @@ in vec2 uv;
 out vec3 finalColour;
 
 uniform sampler2D gPosition, gNormal, gAlbedo, shadowMap, ssao;
-uniform vec3 lightPosition, lightIntensity, background;
+uniform vec3 background;
 uniform mat4 lightVP;
 uniform int debugView;
 uniform bool ssaoEnabled;
 
-uniform vec3 roomLightPositions[32];
-uniform vec3 roomLightIntensities[32];
-uniform int shadowRoom;
+uniform vec3 lightPositions[32];
+uniform vec3 lightIntensities[32];
+uniform int shadowSlot;
 
 float calculateShadow(vec4 lightSpace, float cosine) {
     if (lightSpace.w <= 0.0) {
@@ -48,8 +48,8 @@ void main()
     }
 
     int slot = int(normal.w + 0.5);
-    vec3 lightPos = roomLightPositions[slot];
-    vec3 intensity = roomLightIntensities[slot];
+    vec3 lightPos = lightPositions[slot];
+    vec3 intensity = lightIntensities[slot];
 
     if (debugView == 1) {
         finalColour = fract(position.xyz / 100.0);
@@ -66,7 +66,7 @@ void main()
         vec3 L = normalize(toLight);
         float cosine = max(dot(normal.xyz, L), 0.0);
         vec4 lightSpacePosition = lightVP * vec4(position.xyz + normal.xyz * 3.0, 1.0);
-        bool receivesShadow = slot == shadowRoom && normal.y > 0.3;
+        bool receivesShadow = slot == shadowSlot && normal.y > 0.3;
         float shadow = receivesShadow ? calculateShadow(lightSpacePosition, cosine) : 1.0;
         float ao = ssaoEnabled ? texture(ssao, uv).r : 1.0;
         vec3 ambient = 0.08 * albedo.rgb * ao;

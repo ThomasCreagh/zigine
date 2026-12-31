@@ -17,9 +17,11 @@ pub const kernel_size = 32;
 const noise_size = 4;
 const noise_unit = 0;
 
-// world units, rooms are 400 wide
-const radius: f32 = 80;
-const bias: f32 = 2;
+// in the scene's world units
+pub const Settings = struct {
+    radius: f32,
+    bias: f32,
+};
 
 const Uniforms = struct {
     g_position: gl.GLint,
@@ -38,11 +40,18 @@ ao: RenderTarget,
 blurred: RenderTarget,
 noise: Texture,
 kernel: [kernel_size]zalg.Vec3,
+settings: Settings,
 program: *Shader,
 blur_program: *Shader,
 uniforms: Uniforms,
 
-pub fn init(width: gl.GLsizei, height: gl.GLsizei, program: *Shader, blur_program: *Shader) !Ssao {
+pub fn init(
+    width: gl.GLsizei,
+    height: gl.GLsizei,
+    program: *Shader,
+    blur_program: *Shader,
+    settings: Settings,
+) !Ssao {
     var ao = try RenderTarget.init(width, height);
     errdefer ao.deinit();
 
@@ -58,19 +67,20 @@ pub fn init(width: gl.GLsizei, height: gl.GLsizei, program: *Shader, blur_progra
         .blurred = blurred,
         .noise = initNoise(random),
         .kernel = initKernel(random),
+        .settings = settings,
         .program = program,
         .blur_program = blur_program,
         .uniforms = .{
-            .g_position = gl.glGetUniformLocation(program.id, "gPosition"),
-            .g_normal = gl.glGetUniformLocation(program.id, "gNormal"),
-            .noise = gl.glGetUniformLocation(program.id, "noise"),
-            .samples = gl.glGetUniformLocation(program.id, "samples"),
-            .view = gl.glGetUniformLocation(program.id, "view"),
-            .projection = gl.glGetUniformLocation(program.id, "projection"),
-            .noise_scale = gl.glGetUniformLocation(program.id, "noiseScale"),
-            .radius = gl.glGetUniformLocation(program.id, "radius"),
-            .bias = gl.glGetUniformLocation(program.id, "bias"),
-            .blur_image = gl.glGetUniformLocation(blur_program.id, "image"),
+            .g_position = program.uniform("gPosition"),
+            .g_normal = program.uniform("gNormal"),
+            .noise = program.uniform("noise"),
+            .samples = program.uniform("samples"),
+            .view = program.uniform("view"),
+            .projection = program.uniform("projection"),
+            .noise_scale = program.uniform("noiseScale"),
+            .radius = program.uniform("radius"),
+            .bias = program.uniform("bias"),
+            .blur_image = blur_program.uniform("image"),
         },
     };
 }
@@ -107,8 +117,8 @@ pub fn render(
         @as(f32, @floatFromInt(self.ao.width)) / noise_size,
         @as(f32, @floatFromInt(self.ao.height)) / noise_size,
     );
-    gl.glUniform1f(uniforms.radius, radius);
-    gl.glUniform1f(uniforms.bias, bias);
+    gl.glUniform1f(uniforms.radius, self.settings.radius);
+    gl.glUniform1f(uniforms.bias, self.settings.bias);
     fullscreen.draw();
 
     self.blurred.bind();

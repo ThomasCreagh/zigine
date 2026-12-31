@@ -147,6 +147,10 @@ pub fn bind(self: *Shader) void {
     gl.glUseProgram(self.id);
 }
 
+pub fn uniform(self: *const Shader, name: [:0]const u8) gl.GLint {
+    return gl.glGetUniformLocation(self.id, name);
+}
+
 pub fn unbind(self: *Shader) void {
     _ = self;
     gl.glUseProgram(0);
