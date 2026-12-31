@@ -69,8 +69,6 @@ void main()
         float shadow = receivesShadow ? calculateShadow(lightSpacePosition, cosine) : 1.0;
         vec3 ambient = 0.03 * albedo.rgb;
         vec3 litColour = ambient + shadow * albedo.rgb * intensity * cosine / (r * r);
-        vec3 toneMap = litColour / (1.0 + litColour);
-        vec3 gamma = pow(toneMap, vec3(1.0 / 2.2));
-        finalColour = gamma;
+        finalColour = litColour; //HDR
     }
 }

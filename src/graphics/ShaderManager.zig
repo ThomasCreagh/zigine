@@ -12,6 +12,9 @@ lit: Shader,
 depth: Shader,
 gbuffer: Shader,
 composite: Shader,
+bloom_bright: Shader,
+blur: Shader,
+final: Shader,
 
 pub fn init(
     io: Io,
@@ -73,6 +76,30 @@ pub fn init(
     );
     errdefer composite.deinit();
 
+    var bloom_bright = try Shader.init(
+        io,
+        allocator,
+        "assets/shaders/fullscreen.vert",
+        "assets/shaders/bloom_bright.frag",
+    );
+    errdefer bloom_bright.deinit();
+
+    var blur = try Shader.init(
+        io,
+        allocator,
+        "assets/shaders/fullscreen.vert",
+        "assets/shaders/blur.frag",
+    );
+    errdefer blur.deinit();
+
+    var final = try Shader.init(
+        io,
+        allocator,
+        "assets/shaders/fullscreen.vert",
+        "assets/shaders/final.frag",
+    );
+    errdefer final.deinit();
+
     return .{
         .axis = axis,
         .skybox = skybox,
@@ -81,6 +108,9 @@ pub fn init(
         .depth = depth,
         .gbuffer = gbuffer,
         .composite = composite,
+        .bloom_bright = bloom_bright,
+        .blur = blur,
+        .final = final,
     };
 }
 
@@ -92,4 +122,7 @@ pub fn deinit(self: *ShaderManager) void {
     self.depth.deinit();
     self.gbuffer.deinit();
     self.composite.deinit();
+    self.bloom_bright.deinit();
+    self.blur.deinit();
+    self.final.deinit();
 }

@@ -16,6 +16,7 @@ const AnimatedModel = @import("../graphics/objects/AnimatedModel.zig");
 const StaticModel = @import("../graphics/objects/StaticModel.zig");
 const FrameBuffer = @import("../graphics/opengl/FrameBuffer.zig");
 const GBuffer = @import("../graphics/opengl/GBuffer.zig");
+const RenderTarget = @import("../graphics/opengl/RenderTarget.zig");
 const FullscreenTriangle = @import("../graphics/objects/FullscreenTriangle.zig");
 const RenderContext = @import("../graphics/RenderContext.zig");
 const SceneObjects = @import("../graphics/SceneObject.zig");
@@ -42,6 +43,24 @@ const light_position = zalg.Vec3.new(0, 280, 0);
 const light_intensity = zalg.Vec3.new(2e5, 2e5, 2e5);
 
 const room_seed: u64 = 1;
+
+const bloom_threshold: f32 = 1.25;
+const bloom_strength: f32 = 0.25;
+const blur_passes = 5;
+
+// the post passes only ever read two textures at once
+const post_colour_unit = 0;
+const post_bloom_unit = 1;
+
+const PostUniforms = struct {
+    bright_colour: gl.GLint,
+    bright_threshold: gl.GLint,
+    blur_image: gl.GLint,
+    blur_horizontal: gl.GLint,
+    final_colour: gl.GLint,
+    final_bloom: gl.GLint,
+    final_strength: gl.GLint,
+};
 
 // uniform locations in composite.frag
 const CompositeUniforms = struct {
@@ -73,6 +92,10 @@ light: Light = undefined,
 shadow_map: FrameBuffer = undefined,
 gbuffer: GBuffer = undefined,
 fullscreen: FullscreenTriangle = undefined,
+hdr: RenderTarget = undefined,
+// half size, blurred back and forth between the two
+bloom: [2]RenderTarget = undefined,
+post_uniforms: PostUniforms = undefined,
 composite_uniforms: CompositeUniforms = undefined,
 debug_view: DebugView = .final,
 background: zalg.Vec3 = zalg.Vec3.new(0, 0, 0),
@@ -133,6 +156,28 @@ pub fn init(
 
     self.fullscreen = FullscreenTriangle.init();
     errdefer self.fullscreen.deinit();
+
+    self.hdr = try RenderTarget.init(size[0], size[1]);
+    errdefer self.hdr.deinit();
+
+    const half = bloomSize(size);
+    self.bloom[0] = try RenderTarget.init(half[0], half[1]);
+    errdefer self.bloom[0].deinit();
+    self.bloom[1] = try RenderTarget.init(half[0], half[1]);
+    errdefer self.bloom[1].deinit();
+
+    const bright_id = self.shaders.bloom_bright.id;
+    const blur_id = self.shaders.blur.id;
+    const final_id = self.shaders.final.id;
+    self.post_uniforms = .{
+        .bright_colour = gl.glGetUniformLocation(bright_id, "colour"),
+        .bright_threshold = gl.glGetUniformLocation(bright_id, "threshold"),
+        .blur_image = gl.glGetUniformLocation(blur_id, "image"),
+        .blur_horizontal = gl.glGetUniformLocation(blur_id, "horizontal"),
+        .final_colour = gl.glGetUniformLocation(final_id, "colour"),
+        .final_bloom = gl.glGetUniformLocation(final_id, "bloom"),
+        .final_strength = gl.glGetUniformLocation(final_id, "bloomStrength"),
+    };
 
     const composite_id = self.shaders.composite.id;
     self.composite_uniforms = .{
@@ -195,8 +240,62 @@ pub fn render(ptr: *anyopaque) void {
     }
     self.gbuffer.endGeometryPass();
 
-    // composite pass
+    // composite pass, lit but not tone mapped
+    self.hdr.resize(size[0], size[1]);
+    self.hdr.bind();
     self.renderComposite(ctx);
+
+    self.renderBloom(bloomSize(size));
+
+    gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, 0);
+    gl.glViewport(0, 0, size[0], size[1]);
+    self.renderFinal();
+}
+
+// bright pass into bloom[0], then each blur pass goes 0 → 1 → 0, ending in bloom[0]
+fn renderBloom(self: *FinalProject, size: [2]gl.GLsizei) void {
+    gl.glDisable(gl.GL_DEPTH_TEST);
+    defer gl.glEnable(gl.GL_DEPTH_TEST);
+
+    for (&self.bloom) |*target| target.resize(size[0], size[1]);
+    const uniforms = self.post_uniforms;
+
+    self.bloom[0].bind();
+    self.shaders.bloom_bright.bind();
+    self.hdr.colour.bind(post_colour_unit);
+    gl.glUniform1i(uniforms.bright_colour, post_colour_unit);
+    gl.glUniform1f(uniforms.bright_threshold, bloom_threshold);
+    self.fullscreen.draw();
+
+    self.shaders.blur.bind();
+    gl.glUniform1i(uniforms.blur_image, post_colour_unit);
+    for (0..blur_passes) |_| {
+        for ([_]bool{ true, false }) |horizontal| {
+            const from: usize = if (horizontal) 0 else 1;
+            self.bloom[1 - from].bind();
+            self.bloom[from].colour.bind(post_colour_unit);
+            gl.glUniform1i(uniforms.blur_horizontal, @intFromBool(horizontal));
+            self.fullscreen.draw();
+        }
+    }
+}
+
+fn renderFinal(self: *FinalProject) void {
+    gl.glDisable(gl.GL_DEPTH_TEST);
+    defer gl.glEnable(gl.GL_DEPTH_TEST);
+
+    const uniforms = self.post_uniforms;
+    self.shaders.final.bind();
+    self.hdr.colour.bind(post_colour_unit);
+    self.bloom[0].colour.bind(post_bloom_unit);
+    gl.glUniform1i(uniforms.final_colour, post_colour_unit);
+    gl.glUniform1i(uniforms.final_bloom, post_bloom_unit);
+    gl.glUniform1f(uniforms.final_strength, bloom_strength);
+    self.fullscreen.draw();
+}
+
+fn bloomSize(size: [2]gl.GLsizei) [2]gl.GLsizei {
+    return .{ @max(@divTrunc(size[0], 2), 1), @max(@divTrunc(size[1], 2), 1) };
 }
 
 fn renderComposite(self: *FinalProject, ctx: RenderContext) void {
@@ -293,6 +392,8 @@ pub fn deinit(ptr: *anyopaque, allocator: Allocator) void {
     self.shadow_map.deinit();
     self.gbuffer.deinit();
     self.fullscreen.deinit();
+    self.hdr.deinit();
+    for (&self.bloom) |*target| target.deinit();
 
     allocator.destroy(self);
 }
