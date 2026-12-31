@@ -16,7 +16,7 @@ uniform sampler2D diffuseTexture;
 uniform bool hasDiffuseTexture;
 uniform bool hasDebugTint;
 uniform vec3 debugTint;
-uniform int lightSlot;
+uniform int lightSlot, materialKind;
 
 void main()
 {
@@ -25,6 +25,7 @@ void main()
     if (!gl_FrontFacing) normal = -normal;
     gNormal = vec4(normal, float(lightSlot));
     gAlbedo = vec4(diffuseColour, 0.0);
+    gAlbedo.a = float(materialKind) / 255.0;
     if (hasDiffuseTexture) {
         gAlbedo.rgb *= texture(diffuseTexture, uv).rgb;
     }

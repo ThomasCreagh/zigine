@@ -42,6 +42,8 @@ void main()
     vec4 normal = texture(gNormal, uv);
     vec4 albedo = texture(gAlbedo, uv);
 
+    int kind = int(albedo.a * 255.0 + 0.5);
+
     if (position.w == 0) {
         finalColour = background;
         return;
@@ -61,6 +63,10 @@ void main()
         finalColour = albedo.rgb;
         return;
     } else if (debugView == 0) {
+        if (kind == 1) {
+            finalColour = albedo.rgb * 4.0;
+            return;
+        }
         vec3 toLight = lightPos - position.xyz;
         float r = length(toLight);
         vec3 L = normalize(toLight);

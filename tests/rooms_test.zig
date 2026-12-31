@@ -55,3 +55,35 @@ test "moveFor roughly follows the weights" {
         try testing.expect(count > want * 95 / 100 and count < want * 105 / 100);
     }
 }
+
+test "props fill keeps to one light and about 1 in 6 dark rooms" {
+    const props = @import("zigine").props;
+    const seed: u64 = 7;
+    const count: i64 = 6000;
+
+    var node = start;
+    var dark: usize = 0;
+    var n: i64 = 0;
+    while (n < count) : (n += 1) {
+        const move = rooms.moveFor(seed, n);
+        const room: rooms.Room = .{ .n = n, .node = node, .move = move };
+
+        var first: props.PropList = .{};
+        var second: props.PropList = .{};
+        props.fill(seed, room, &first);
+        props.fill(seed, room, &second);
+        try testing.expectEqual(first.len, second.len);
+
+        var lights: usize = 0;
+        for (first.slice()) |prop| {
+            if (props.bulb(prop.kind) != null) lights += 1;
+        }
+        try testing.expect(lights <= 1);
+        if (lights == 0) dark += 1;
+
+        node = rooms.next(node, move);
+    }
+
+    const fraction = @as(f32, @floatFromInt(dark)) / @as(f32, @floatFromInt(count));
+    try testing.expect(fraction > 0.13 and fraction < 0.20);
+}
